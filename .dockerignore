@@ -1,0 +1,9 @@
+.env
+.env.*
+.git
+.claude
+docs
+*.md
+Dockerfile
+docker-compose.yml
+Caddyfile

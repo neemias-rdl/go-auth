@@ -30,9 +30,13 @@ func TestLoadConfigDefaults(t *testing.T) {
 func TestLoadConfigOverrides(t *testing.T) {
 	cfg, err := LoadConfig(env(map[string]string{
 		"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "ADDR": "127.0.0.1:9000", "COOKIE_SECURE": "false",
+		"TRUSTED_PROXIES": "172.18.0.0/16",
 	}))
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
+	}
+	if len(cfg.TrustedProxies) != 1 || cfg.TrustedProxies[0].String() != "172.18.0.0/16" {
+		t.Fatalf("trusted proxies = %v", cfg.TrustedProxies)
 	}
 	if cfg.Addr != "127.0.0.1:9000" || cfg.Cookie.Secure || cfg.Cookie.Name != "session" {
 		t.Fatalf("overrides not applied: %+v", cfg)
@@ -48,6 +52,7 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"missing database url", map[string]string{"TOKEN_PEPPER": pepper}, ErrMissingDatabaseURL},
 		{"missing pepper", map[string]string{"DATABASE_URL": "postgres://x"}, ErrInvalidPepper},
 		{"weak pepper", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": "tokenpepper"}, ErrInvalidPepper},
+		{"bad trusted proxies", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "TRUSTED_PROXIES": "nope"}, ErrInvalidProxies},
 		{"bad cookie flag", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "COOKIE_SECURE": "maybe"}, ErrInvalidCookieFlag},
 	}
 	for _, tc := range tests {
