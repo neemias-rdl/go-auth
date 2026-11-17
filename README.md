@@ -41,6 +41,7 @@ go test ./...
 ## Docs
 
 - [Database](docs/database.md): Postgres setup, tables and sqlc code generation
+- [Migrations](docs/migrations.md): how the schema is applied on startup and how to add a change
 - [Secrets and hashing](docs/secrets-hashing.md): password hashing, token hashing and the pepper
 - [Accounts](docs/accounts.md): registration, login checks, password changes and deactivation
 - [Sessions](docs/sessions.md): lifecycle, timeouts, rotation and grace
