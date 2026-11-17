@@ -13,97 +13,235 @@ import (
 )
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (session_id_hash, user_id, expires_at)
-VALUES ($1, $2, $3)
-RETURNING session_id_hash, user_id, started_at, last_seen_at, expires_at, revoked_at
+INSERT INTO sessions (session_id_hash, user_id, started_at, last_seen_at, rotated_at, expires_at)
+VALUES ($1, $2, $3, $3, $3, $4)
+RETURNING session_id_hash, user_id, started_at, last_seen_at, rotated_at, expires_at, revoked_at, replaced_by
 `
 
 type CreateSessionParams struct {
 	SessionIDHash []byte    `json:"session_id_hash"`
 	UserID        uuid.UUID `json:"user_id"`
+	Now           time.Time `json:"now"`
 	ExpiresAt     time.Time `json:"expires_at"`
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
-	row := q.db.QueryRow(ctx, createSession, arg.SessionIDHash, arg.UserID, arg.ExpiresAt)
+	row := q.db.QueryRow(ctx, createSession,
+		arg.SessionIDHash,
+		arg.UserID,
+		arg.Now,
+		arg.ExpiresAt,
+	)
 	var i Session
 	err := row.Scan(
 		&i.SessionIDHash,
 		&i.UserID,
 		&i.StartedAt,
 		&i.LastSeenAt,
+		&i.RotatedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.ReplacedBy,
 	)
 	return i, err
 }
 
-const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
+const deleteDeadSessions = `-- name: DeleteDeadSessions :execrows
 DELETE FROM sessions
-WHERE expires_at <= now()
+WHERE expires_at <= $1
+   OR last_seen_at <= $1
+   OR revoked_at <= $1::timestamptz
 `
 
-func (q *Queries) DeleteExpiredSessions(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredSessions)
+func (q *Queries) DeleteDeadSessions(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDeadSessions, cutoff)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const getActiveSession = `-- name: GetActiveSession :one
-SELECT session_id_hash, user_id, started_at, last_seen_at, expires_at, revoked_at FROM sessions
+const getSessionForAuth = `-- name: GetSessionForAuth :one
+SELECT session_id_hash, user_id, started_at, last_seen_at, rotated_at, expires_at, revoked_at, replaced_by FROM sessions
 WHERE session_id_hash = $1
-  AND revoked_at IS NULL
-  AND expires_at > now()
+  AND expires_at > $2
+  AND last_seen_at > $3
+  AND (
+    revoked_at IS NULL
+    OR (replaced_by IS NOT NULL AND revoked_at > $4::timestamptz)
+  )
 `
 
-func (q *Queries) GetActiveSession(ctx context.Context, sessionIDHash []byte) (Session, error) {
-	row := q.db.QueryRow(ctx, getActiveSession, sessionIDHash)
+type GetSessionForAuthParams struct {
+	SessionIDHash []byte    `json:"session_id_hash"`
+	Now           time.Time `json:"now"`
+	IdleCutoff    time.Time `json:"idle_cutoff"`
+	GraceCutoff   time.Time `json:"grace_cutoff"`
+}
+
+func (q *Queries) GetSessionForAuth(ctx context.Context, arg GetSessionForAuthParams) (Session, error) {
+	row := q.db.QueryRow(ctx, getSessionForAuth,
+		arg.SessionIDHash,
+		arg.Now,
+		arg.IdleCutoff,
+		arg.GraceCutoff,
+	)
 	var i Session
 	err := row.Scan(
 		&i.SessionIDHash,
 		&i.UserID,
 		&i.StartedAt,
 		&i.LastSeenAt,
+		&i.RotatedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.ReplacedBy,
 	)
 	return i, err
 }
 
-const revokeSession = `-- name: RevokeSession :exec
-UPDATE sessions
-SET revoked_at = now()
+const getSessionForUpdate = `-- name: GetSessionForUpdate :one
+SELECT session_id_hash, user_id, started_at, last_seen_at, rotated_at, expires_at, revoked_at, replaced_by FROM sessions
 WHERE session_id_hash = $1
-  AND revoked_at IS NULL
+FOR UPDATE
 `
 
-func (q *Queries) RevokeSession(ctx context.Context, sessionIDHash []byte) error {
-	_, err := q.db.Exec(ctx, revokeSession, sessionIDHash)
-	return err
+func (q *Queries) GetSessionForUpdate(ctx context.Context, sessionIDHash []byte) (Session, error) {
+	row := q.db.QueryRow(ctx, getSessionForUpdate, sessionIDHash)
+	var i Session
+	err := row.Scan(
+		&i.SessionIDHash,
+		&i.UserID,
+		&i.StartedAt,
+		&i.LastSeenAt,
+		&i.RotatedAt,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.ReplacedBy,
+	)
+	return i, err
 }
 
-const revokeUserSessions = `-- name: RevokeUserSessions :exec
+const markReplaced = `-- name: MarkReplaced :execrows
 UPDATE sessions
-SET revoked_at = now()
-WHERE user_id = $1
+SET revoked_at = $1::timestamptz, replaced_by = $2
+WHERE session_id_hash = $3
   AND revoked_at IS NULL
 `
 
-func (q *Queries) RevokeUserSessions(ctx context.Context, userID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, revokeUserSessions, userID)
-	return err
+type MarkReplacedParams struct {
+	Now     time.Time `json:"now"`
+	NewHash []byte    `json:"new_hash"`
+	OldHash []byte    `json:"old_hash"`
 }
 
-const touchSession = `-- name: TouchSession :exec
+func (q *Queries) MarkReplaced(ctx context.Context, arg MarkReplacedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markReplaced, arg.Now, arg.NewHash, arg.OldHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeSessionChain = `-- name: RevokeSessionChain :execrows
+WITH RECURSIVE chain AS (
+    SELECT s.session_id_hash, s.replaced_by
+    FROM sessions s
+    WHERE s.session_id_hash = $2
+  UNION
+    SELECT s.session_id_hash, s.replaced_by
+    FROM sessions s
+    JOIN chain c
+      ON s.replaced_by = c.session_id_hash
+      OR s.session_id_hash = c.replaced_by
+)
 UPDATE sessions
-SET last_seen_at = now()
-WHERE session_id_hash = $1
-  AND revoked_at IS NULL
+SET revoked_at = COALESCE(sessions.revoked_at, $1::timestamptz), replaced_by = NULL
+WHERE sessions.session_id_hash IN (SELECT chain.session_id_hash FROM chain)
 `
 
-func (q *Queries) TouchSession(ctx context.Context, sessionIDHash []byte) error {
-	_, err := q.db.Exec(ctx, touchSession, sessionIDHash)
-	return err
+type RevokeSessionChainParams struct {
+	Now           time.Time `json:"now"`
+	SessionIDHash []byte    `json:"session_id_hash"`
+}
+
+// Walks replaced_by both ways; clearing it ends any grace period.
+func (q *Queries) RevokeSessionChain(ctx context.Context, arg RevokeSessionChainParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeSessionChain, arg.Now, arg.SessionIDHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeUserSessions = `-- name: RevokeUserSessions :execrows
+UPDATE sessions
+SET revoked_at = COALESCE(revoked_at, $1::timestamptz), replaced_by = NULL
+WHERE user_id = $2
+  AND (revoked_at IS NULL OR replaced_by IS NOT NULL)
+`
+
+type RevokeUserSessionsParams struct {
+	Now    time.Time `json:"now"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeUserSessions, arg.Now, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rotateSession = `-- name: RotateSession :one
+INSERT INTO sessions (session_id_hash, user_id, started_at, last_seen_at, rotated_at, expires_at)
+SELECT $1::bytea, old.user_id, old.started_at, $2::timestamptz, $2::timestamptz, old.expires_at
+FROM sessions old
+WHERE old.session_id_hash = $3::bytea
+RETURNING session_id_hash, user_id, started_at, last_seen_at, rotated_at, expires_at, revoked_at, replaced_by
+`
+
+type RotateSessionParams struct {
+	NewHash []byte    `json:"new_hash"`
+	Now     time.Time `json:"now"`
+	OldHash []byte    `json:"old_hash"`
+}
+
+func (q *Queries) RotateSession(ctx context.Context, arg RotateSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, rotateSession, arg.NewHash, arg.Now, arg.OldHash)
+	var i Session
+	err := row.Scan(
+		&i.SessionIDHash,
+		&i.UserID,
+		&i.StartedAt,
+		&i.LastSeenAt,
+		&i.RotatedAt,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.ReplacedBy,
+	)
+	return i, err
+}
+
+const touchSession = `-- name: TouchSession :execrows
+UPDATE sessions
+SET last_seen_at = $1
+WHERE session_id_hash = $2
+  AND revoked_at IS NULL
+  AND last_seen_at < $3
+`
+
+type TouchSessionParams struct {
+	Now           time.Time `json:"now"`
+	SessionIDHash []byte    `json:"session_id_hash"`
+	TouchCutoff   time.Time `json:"touch_cutoff"`
+}
+
+func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchSession, arg.Now, arg.SessionIDHash, arg.TouchCutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

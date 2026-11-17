@@ -20,8 +20,10 @@ type Session struct {
 	UserID        uuid.UUID  `json:"user_id"`
 	StartedAt     time.Time  `json:"started_at"`
 	LastSeenAt    time.Time  `json:"last_seen_at"`
+	RotatedAt     time.Time  `json:"rotated_at"`
 	ExpiresAt     time.Time  `json:"expires_at"`
 	RevokedAt     *time.Time `json:"revoked_at"`
+	ReplacedBy    []byte     `json:"replaced_by"`
 }
 
 type User struct {

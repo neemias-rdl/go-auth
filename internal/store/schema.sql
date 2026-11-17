@@ -24,10 +24,13 @@ CREATE INDEX user_permissions_permission_id_idx ON user_permissions (permission_
 CREATE TABLE sessions (
     session_id_hash BYTEA PRIMARY KEY,
     user_id         UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    started_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_seen_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at      TIMESTAMPTZ NOT NULL,
+    last_seen_at    TIMESTAMPTZ NOT NULL,
+    rotated_at      TIMESTAMPTZ NOT NULL,
     expires_at      TIMESTAMPTZ NOT NULL,
-    revoked_at      TIMESTAMPTZ
+    revoked_at      TIMESTAMPTZ,
+    replaced_by     BYTEA REFERENCES sessions (session_id_hash) ON DELETE CASCADE
 );
 
 CREATE INDEX sessions_user_id_idx ON sessions (user_id);
+CREATE INDEX sessions_replaced_by_idx ON sessions (replaced_by);

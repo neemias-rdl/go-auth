@@ -1,5 +1,3 @@
-// Package store owns the PostgreSQL connection pool and exposes the
-// sqlc-generated queries.
 package store
 
 import (
@@ -34,7 +32,7 @@ func (s *Store) Close() {
 	s.pool.Close()
 }
 
-func (s *Store) WithTx(ctx context.Context, fn func(q *db.Queries) error) (err error) {
+func (s *Store) WithTx(ctx context.Context, fn func(q db.Querier) error) (err error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return fmt.Errorf("store: begin tx: %w", err)

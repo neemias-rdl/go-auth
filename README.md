@@ -55,7 +55,7 @@ docker compose down -v && docker compose up -d --wait
 | `users` | `id` UUID | `email` is unique without regard to case |
 | `permissions` | `id` UUID | `key` is unique |
 | `user_permissions` | (`user_id`, `permission_id`) | Cascades when the user or permission is deleted |
-| `sessions` | `session_id_hash` BYTEA | HMAC-SHA256 of the session token, never the raw token (see below); cascades when the user is deleted |
+| `sessions` | `session_id_hash` BYTEA | HMAC-SHA256 of the session token, never the raw token (see below). `rotated_at` marks the last ID rotation; `replaced_by` points a rotated-out row to its successor. Cascades when the user is deleted |
 
 ## Secrets and hashing
 
@@ -81,8 +81,10 @@ In production, provide it from a secrets manager. **Changing the pepper invalida
 Queries live in `internal/store/queries/*.sql`. Regenerate `internal/store/db` after changing the schema or a query:
 
 ```bash
-go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate && gofmt -r 'interface{} -> any' -w internal/store/db
 ```
+
+sqlc emits `interface{}`; the `gofmt` rewrite replaces it with `any`.
 
 ## Run
 
