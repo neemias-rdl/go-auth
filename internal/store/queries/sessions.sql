@@ -11,6 +11,11 @@ WHERE session_id_hash = @session_id_hash
   AND (
     revoked_at IS NULL
     OR (replaced_by IS NOT NULL AND revoked_at > sqlc.arg(grace_cutoff)::timestamptz)
+  )
+  AND EXISTS (
+    SELECT 1 FROM users u
+    WHERE u.id = sessions.user_id
+      AND u.deactivated_at IS NULL
   );
 
 -- name: GetSessionForUpdate :one

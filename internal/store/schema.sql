@@ -3,7 +3,8 @@ CREATE TABLE users (
     email           TEXT NOT NULL,
     hashed_password TEXT NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deactivated_at  TIMESTAMPTZ
 );
 
 CREATE UNIQUE INDEX users_email_lower_key ON users (lower(email));

@@ -15,6 +15,7 @@ type Querier interface {
 	CreatePermission(ctx context.Context, key string) (Permission, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	DeactivateUser(ctx context.Context, arg DeactivateUserParams) (int64, error)
 	DeleteDeadSessions(ctx context.Context, cutoff time.Time) (int64, error)
 	DeletePermission(ctx context.Context, id uuid.UUID) error
 	DeleteUser(ctx context.Context, id uuid.UUID) error
@@ -33,7 +34,7 @@ type Querier interface {
 	RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error)
 	RotateSession(ctx context.Context, arg RotateSessionParams) (Session, error)
 	TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error)
-	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error)
 	UserHasPermission(ctx context.Context, arg UserHasPermissionParams) (bool, error)
 }
 

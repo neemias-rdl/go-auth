@@ -70,6 +70,11 @@ WHERE session_id_hash = $1
     revoked_at IS NULL
     OR (replaced_by IS NOT NULL AND revoked_at > $4::timestamptz)
   )
+  AND EXISTS (
+    SELECT 1 FROM users u
+    WHERE u.id = sessions.user_id
+      AND u.deactivated_at IS NULL
+  )
 `
 
 type GetSessionForAuthParams struct {
