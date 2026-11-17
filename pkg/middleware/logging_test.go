@@ -14,7 +14,7 @@ import (
 func serveLogged(t *testing.T, h http.HandlerFunc) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
 	var buf bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	req := httptest.NewRequest("POST", "/auth/login", nil)
 	req.Header.Set("Authorization", "Bearer secret-token")
@@ -80,4 +80,22 @@ func TestLoggingRecoversPanics(t *testing.T) {
 func TestRecordErrorWithoutLoggingIsNoop(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 	RecordError(req.Context(), errors.New("x"))
+}
+
+func TestLoggingQuiet(t *testing.T) {
+	_, entry := serveLogged(t, func(w http.ResponseWriter, r *http.Request) {
+		Quiet(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	if entry["level"] != "DEBUG" {
+		t.Fatalf("quiet success level = %v", entry["level"])
+	}
+
+	_, entry = serveLogged(t, func(w http.ResponseWriter, r *http.Request) {
+		Quiet(r.Context())
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	if entry["level"] != "ERROR" {
+		t.Fatalf("quiet failure level = %v", entry["level"])
+	}
 }

@@ -1,35 +1,46 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
+	"time"
 
 	"go-auth/internal/account"
 	"go-auth/internal/session"
 	"go-auth/pkg/middleware"
 )
 
-const maxBodyBytes = 16 << 10
+const (
+	maxBodyBytes  = 16 << 10
+	healthTimeout = 2 * time.Second
+)
 
 var errUnsupportedMediaType = errors.New("handlers: content type must be application/json")
+
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
 
 type Handler struct {
 	accounts *account.Service
 	sessions *session.Service
+	db       Pinger
 	cookie   middleware.CookieConfig
 }
 
-func New(accounts *account.Service, sessions *session.Service, cookie middleware.CookieConfig) *Handler {
-	return &Handler{accounts: accounts, sessions: sessions, cookie: cookie}
+func New(accounts *account.Service, sessions *session.Service, db Pinger, cookie middleware.CookieConfig) *Handler {
+	return &Handler{accounts: accounts, sessions: sessions, db: db, cookie: cookie}
 }
 
 func (h *Handler) Routes() http.Handler {
 	auth := middleware.RequireSession(h.sessions, h.cookie)
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("GET /healthz", h.health)
 	mux.HandleFunc("POST /auth/register", h.register)
 	mux.HandleFunc("POST /auth/login", h.login)
 	mux.Handle("POST /auth/logout", auth(http.HandlerFunc(h.logout)))
@@ -39,6 +50,18 @@ func (h *Handler) Routes() http.Handler {
 	mux.Handle("POST /auth/deactivate", auth(http.HandlerFunc(h.deactivate)))
 
 	return mux
+}
+
+func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
+	defer cancel()
+	if err := h.db.Ping(ctx); err != nil {
+		middleware.RecordError(r.Context(), err)
+		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		return
+	}
+	middleware.Quiet(r.Context())
+	writeData(w, http.StatusOK, healthResponse{Status: "ok"})
 }
 
 func (h *Handler) register(w http.ResponseWriter, r *http.Request) {

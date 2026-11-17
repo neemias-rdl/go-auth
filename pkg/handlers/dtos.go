@@ -38,6 +38,10 @@ type loginResponse struct {
 	ExpiresAt time.Time       `json:"expires_at"`
 }
 
+type healthResponse struct {
+	Status string `json:"status"`
+}
+
 func toAccountResponse(a account.Account) accountResponse {
 	return accountResponse{ID: a.ID, Email: a.Email, CreatedAt: a.CreatedAt}
 }

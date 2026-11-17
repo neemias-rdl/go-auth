@@ -15,6 +15,7 @@ Every JSON response uses the same envelope: successful responses put their paylo
 
 | Method and path | Auth | Body | Success |
 |---|---|---|---|
+| `GET /healthz` | No | None | `200`, with `{"status": "ok"}` in `data`, when the database answers within 2 seconds; `503` otherwise |
 | `POST /auth/register` | No | `{"email", "password"}` | `201`, with the account in `data` |
 | `POST /auth/login` | No | `{"email", "password"}` | `200`, with `{"account", "expires_at"}` in `data`, and sets the session cookie |
 | `GET /auth/me` | Yes | None | `200`, with the account in `data` |

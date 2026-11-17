@@ -11,6 +11,7 @@ import (
 type requestInfo struct {
 	err    error
 	userID string
+	quiet  bool
 }
 
 type requestInfoKey struct{}
@@ -18,6 +19,14 @@ type requestInfoKey struct{}
 func RecordError(ctx context.Context, err error) {
 	if info, ok := ctx.Value(requestInfoKey{}).(*requestInfo); ok && err != nil {
 		info.err = err
+	}
+}
+
+// Quiet lowers a successful request's log line to DEBUG, for noisy routes
+// such as health checks.
+func Quiet(ctx context.Context) {
+	if info, ok := ctx.Value(requestInfoKey{}).(*requestInfo); ok {
+		info.quiet = true
 	}
 }
 
@@ -90,7 +99,11 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 				if info.err != nil {
 					attrs = append(attrs, slog.String("err", info.err.Error()))
 				}
-				logger.LogAttrs(r.Context(), levelFor(rec.status), "http request", attrs...)
+				level := levelFor(rec.status)
+				if info.quiet && rec.status < 400 {
+					level = slog.LevelDebug
+				}
+				logger.LogAttrs(r.Context(), level, "http request", attrs...)
 			}()
 
 			next.ServeHTTP(rec, r)

@@ -59,7 +59,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		store:    st,
 		Accounts: accounts,
 		Sessions: sessions,
-		Handler:  middleware.Logging(slog.Default())(handlers.New(accounts, sessions, cfg.Cookie).Routes()),
+		Handler:  middleware.Logging(slog.Default())(handlers.New(accounts, sessions, st, cfg.Cookie).Routes()),
 	}, nil
 }
 

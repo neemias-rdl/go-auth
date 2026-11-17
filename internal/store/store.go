@@ -28,6 +28,10 @@ func New(ctx context.Context, dsn string) (*Store, error) {
 	return &Store{Queries: db.New(pool), pool: pool}, nil
 }
 
+func (s *Store) Ping(ctx context.Context) error {
+	return s.pool.Ping(ctx)
+}
+
 func (s *Store) Close() {
 	s.pool.Close()
 }

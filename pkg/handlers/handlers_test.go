@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -19,15 +21,20 @@ import (
 	"go-auth/pkg/middleware"
 )
 
+type fakePinger struct{ err error }
+
+func (p *fakePinger) Ping(context.Context) error { return p.err }
+
 type harness struct {
 	t     *testing.T
 	srv   *httptest.Server
 	clock time.Time
+	db    *fakePinger
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, clock: time.Now().UTC().Truncate(time.Second)}
+	h := &harness{t: t, clock: time.Now().UTC().Truncate(time.Second), db: &fakePinger{}}
 	now := func() time.Time { return h.clock }
 
 	st := storetest.New()
@@ -50,7 +57,7 @@ func newHarness(t *testing.T) *harness {
 	}
 
 	cookie := middleware.CookieConfig{Name: "session", Secure: false}
-	h.srv = httptest.NewServer(New(accounts, sessions, cookie).Routes())
+	h.srv = httptest.NewServer(New(accounts, sessions, h.db, cookie).Routes())
 	t.Cleanup(h.srv.Close)
 	return h
 }
@@ -238,4 +245,20 @@ func TestRotationUpdatesCookie(t *testing.T) {
 
 	h.clock = h.clock.Add(session.DefaultConfig.RotationGrace)
 	h.expect(c, "GET", "/auth/me", nil, http.StatusOK)
+}
+
+func TestHealth(t *testing.T) {
+	h := newHarness(t)
+	c := h.client()
+
+	data := h.expect(c, "GET", "/healthz", nil, http.StatusOK)
+	if data["status"] != "ok" {
+		t.Fatalf("health = %v", data)
+	}
+
+	h.db.err = errors.New("connection refused")
+	resp, out := h.do(c, "GET", "/healthz", nil)
+	if resp.StatusCode != http.StatusServiceUnavailable || out["error"] != "database unavailable" {
+		t.Fatalf("unhealthy = %d %v", resp.StatusCode, out)
+	}
 }
