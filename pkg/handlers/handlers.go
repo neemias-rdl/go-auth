@@ -1,0 +1,200 @@
+package handlers
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+
+	"go-auth/internal/account"
+	"go-auth/internal/session"
+	"go-auth/pkg/middleware"
+)
+
+const maxBodyBytes = 16 << 10
+
+var errUnsupportedMediaType = errors.New("handlers: content type must be application/json")
+
+type Handler struct {
+	accounts *account.Service
+	sessions *session.Service
+	cookie   middleware.CookieConfig
+}
+
+func New(accounts *account.Service, sessions *session.Service, cookie middleware.CookieConfig) *Handler {
+	return &Handler{accounts: accounts, sessions: sessions, cookie: cookie}
+}
+
+func (h *Handler) Routes() http.Handler {
+	auth := middleware.RequireSession(h.sessions, h.cookie)
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("POST /auth/register", h.register)
+	mux.HandleFunc("POST /auth/login", h.login)
+	mux.Handle("POST /auth/logout", auth(http.HandlerFunc(h.logout)))
+	mux.Handle("POST /auth/logout-all", auth(http.HandlerFunc(h.logoutAll)))
+	mux.Handle("GET /auth/me", auth(http.HandlerFunc(h.me)))
+	mux.Handle("POST /auth/password", auth(http.HandlerFunc(h.changePassword)))
+	mux.Handle("POST /auth/deactivate", auth(http.HandlerFunc(h.deactivate)))
+
+	return mux
+}
+
+func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
+	var req credentialsRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	acc, err := h.accounts.Register(r.Context(), req.Email, req.Password)
+	if err != nil {
+		writeAccountError(w, err)
+		return
+	}
+	writeData(w, http.StatusCreated, toAccountResponse(acc))
+}
+
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	var req credentialsRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	acc, err := h.accounts.VerifyCredentials(r.Context(), req.Email, req.Password)
+	if err != nil {
+		writeAccountError(w, err)
+		return
+	}
+	h.startSession(w, r, acc, http.StatusOK)
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	auth, _ := middleware.FromContext(r.Context())
+	if err := h.sessions.End(r.Context(), auth.Token); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	middleware.ClearSessionCookie(w, h.cookie)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) logoutAll(w http.ResponseWriter, r *http.Request) {
+	auth, _ := middleware.FromContext(r.Context())
+	if err := h.sessions.EndAll(r.Context(), auth.Session.UserID); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	middleware.ClearSessionCookie(w, h.cookie)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+	auth, _ := middleware.FromContext(r.Context())
+	acc, err := h.accounts.Get(r.Context(), auth.Session.UserID)
+	if err != nil {
+		writeAccountError(w, err)
+		return
+	}
+	writeData(w, http.StatusOK, toAccountResponse(acc))
+}
+
+func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
+	var req changePasswordRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	auth, _ := middleware.FromContext(r.Context())
+	if err := h.accounts.ChangePassword(r.Context(), auth.Session.UserID, req.CurrentPassword, req.NewPassword); err != nil {
+		writeAccountError(w, err)
+		return
+	}
+	acc, err := h.accounts.Get(r.Context(), auth.Session.UserID)
+	if err != nil {
+		writeAccountError(w, err)
+		return
+	}
+	h.startSession(w, r, acc, http.StatusOK)
+}
+
+func (h *Handler) deactivate(w http.ResponseWriter, r *http.Request) {
+	var req deactivateRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	auth, _ := middleware.FromContext(r.Context())
+	acc, err := h.accounts.Get(r.Context(), auth.Session.UserID)
+	if err != nil {
+		writeAccountError(w, err)
+		return
+	}
+	if _, err := h.accounts.VerifyCredentials(r.Context(), acc.Email, req.Password); err != nil {
+		writeAccountError(w, err)
+		return
+	}
+	if err := h.accounts.Deactivate(r.Context(), acc.ID); err != nil {
+		writeAccountError(w, err)
+		return
+	}
+	middleware.ClearSessionCookie(w, h.cookie)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, acc account.Account, status int) {
+	token, sess, err := h.sessions.Create(r.Context(), acc.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	middleware.SetSessionCookie(w, h.cookie, token, sess.ExpiresAt)
+	writeData(w, status, loginResponse{Account: toAccountResponse(acc), Token: token, ExpiresAt: sess.ExpiresAt})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, errUnsupportedMediaType.Error())
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return false
+	}
+	if dec.Decode(&struct{}{}) != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return false
+	}
+	return true
+}
+
+func writeAccountError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, account.ErrInvalidEmail):
+		writeError(w, http.StatusBadRequest, "invalid email")
+	case errors.Is(err, account.ErrInvalidPassword):
+		writeError(w, http.StatusBadRequest, "invalid password")
+	case errors.Is(err, account.ErrEmailTaken):
+		writeError(w, http.StatusConflict, "email already registered")
+	case errors.Is(err, account.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, "invalid credentials")
+	case errors.Is(err, account.ErrDeactivated):
+		writeError(w, http.StatusForbidden, "account deactivated")
+	case errors.Is(err, account.ErrNotFound):
+		writeError(w, http.StatusNotFound, "account not found")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+func writeData[T any](w http.ResponseWriter, status int, data T) {
+	writeResponse(w, status, Response[T]{Data: data})
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeResponse(w, status, Response[struct{}]{Error: msg})
+}
+
+func writeResponse[T any](w http.ResponseWriter, status int, resp Response[T]) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(resp)
+}

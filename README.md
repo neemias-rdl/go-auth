@@ -6,11 +6,12 @@ Go authentication middleware and client.
 
 ```
 cmd/
-  go-auth/main.go     # Entry point
+  go-auth/main.go     # Entry point: loads config, builds the app, runs it
 pkg/                  # Public, importable packages
-  handlers/           # HTTP handlers (sign-up, login, logout, refresh)
-  middleware/         # HTTP middleware to protect routes
+  handlers/           # HTTP endpoints under /auth
+  middleware/         # Session authentication and cookie helpers
 internal/             # Private application code
+  app/                # Config from env and wiring of all services into the server
   store/              # Database connection and table setup
     schema.sql        #   Postgres schema (source of truth for sqlc)
     queries/          #   sqlc query files
@@ -38,4 +39,5 @@ go test ./...
 - [Secrets and hashing](docs/security.md): password hashing, token hashing and the pepper
 - [Accounts](docs/accounts.md): registration, login checks, password changes and deactivation
 - [Sessions](docs/sessions.md): lifecycle, timeouts, rotation and grace
-- [Development](docs/development.md): tests and running the app
+- [HTTP API](docs/api.md): endpoints, request bodies, status codes and session transport
+- [Development](docs/development.md): tests, configuration and running the app
