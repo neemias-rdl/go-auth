@@ -1,6 +1,23 @@
+x-app: &app
+  build: .
+  image: go-auth:latest
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgres://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-db}?sslmode=disable
+    TOKEN_PEPPER: ${TOKEN_PEPPER:?TOKEN_PEPPER must be set in .env}
+    ADDR: :8080
+    COOKIE_SECURE: "true"
+    TRUSTED_PROXIES: 172.30.0.0/24
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    - backend
+
 services:
   postgres:
     image: postgres:17
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
@@ -14,6 +31,39 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+    networks:
+      - backend
+
+  app1: *app
+
+  app2: *app
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app1
+      - app2
+    networks:
+      - backend
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
 
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:
