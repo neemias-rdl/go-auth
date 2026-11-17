@@ -2,22 +2,13 @@
 
 `internal/account` manages user accounts on top of the `users` table and `internal/hashing`. There's no email confirmation yet, so an account is active as soon as it's registered.
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> Active: Register
-    Active --> Active: ChangePassword
-    Active --> Deactivated: Deactivate
-    Deactivated --> [*]
-```
-
-| Method | Use |
-|---|---|
-| `Register(ctx, email, password)` | Creates an active account and stores an argon2id hash of the password. |
-| `VerifyCredentials(ctx, email, password)` | Checks a login. On success, create a session with `session.Create`. |
-| `ChangePassword(ctx, userID, current, new)` | Verifies the current password, stores the new hash and revokes every session of the user. |
-| `Deactivate(ctx, userID)` | Sets `deactivated_at` and revokes every session of the user. Deactivating twice keeps the original time. |
-| `Get(ctx, userID)` | Returns the account. |
+| Method                                      | Use                                                                                                      |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Register(ctx, email, password)`            | Creates an active account and stores an argon2id hash of the password.                                   |
+| `VerifyCredentials(ctx, email, password)`   | Checks a login. On success, create a session with `session.Create`.                                      |
+| `ChangePassword(ctx, userID, current, new)` | Verifies the current password, stores the new hash and revokes every session of the user.                |
+| `Deactivate(ctx, userID)`                   | Sets `deactivated_at` and revokes every session of the user. Deactivating twice keeps the original time. |
+| `Get(ctx, userID)`                          | Returns the account.                                                                                     |
 
 ## Validation
 
@@ -28,14 +19,14 @@ Invalid input is rejected before any hashing or database write.
 
 ## Errors
 
-| Error | Returned when |
-|---|---|
-| `ErrInvalidEmail` | The email is malformed (`Register`). |
-| `ErrInvalidPassword` | The password breaks a rule (`Register`, the new password in `ChangePassword`). |
-| `ErrEmailTaken` | The email is already registered, ignoring case, including by a deactivated account. |
-| `ErrInvalidCredentials` | The email is unknown or malformed, or the password is wrong. |
-| `ErrDeactivated` | The password is correct but the account is deactivated, or `ChangePassword` is called on a deactivated account. |
-| `ErrNotFound` | No account exists with that ID. |
+| Error                   | Returned when                                                                                                   |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `ErrInvalidEmail`       | The email is malformed (`Register`).                                                                            |
+| `ErrInvalidPassword`    | The password breaks a rule (`Register`, the new password in `ChangePassword`).                                  |
+| `ErrEmailTaken`         | The email is already registered, ignoring case, including by a deactivated account.                             |
+| `ErrInvalidCredentials` | The email is unknown or malformed, or the password is wrong.                                                    |
+| `ErrDeactivated`        | The password is correct but the account is deactivated, or `ChangePassword` is called on a deactivated account. |
+| `ErrNotFound`           | No account exists with that ID.                                                                                 |
 
 ## Login and enumeration
 

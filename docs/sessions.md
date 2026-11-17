@@ -2,37 +2,27 @@
 
 `internal/session` manages the session lifecycle on top of `internal/token` and the `sessions` table.
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> Active: Create (login)
-    Active --> Active: Authenticate (activity)
-    Active --> Revoked: End / EndAll
-    Active --> Expired: Idle timeout
-    Active --> Expired: Absolute timeout
-    Expired --> [*]
-    Revoked --> [*]
-```
+![Session lifecycle](assets/go-auth-session-lifecycle.png)
 
-| Method | Use |
-|---|---|
-| `Create(ctx, userID)` | After login. Returns the session token for the client. |
+| Method                            | Use                                                                                                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Create(ctx, userID)`             | After login. Returns the session token for the client.                                                                                                          |
 | `Authenticate(ctx, sessionToken)` | On every request. Validates the token, updates `last_seen_at`, and rotates the token when it's due. A non-empty `rotatedToken` must replace the client's token. |
-| `Rotate(ctx, sessionToken)` | Forces a new token, for example after a password change. |
-| `End(ctx, sessionToken)` | Logout. Revokes the session and every token rotated from it. |
-| `EndAll(ctx, userID)` | Logs the user out on every device. |
-| `Cleanup(ctx)` | Run periodically to delete dead rows. |
+| `Rotate(ctx, sessionToken)`       | Forces a new token, for example after a password change.                                                                                                        |
+| `End(ctx, sessionToken)`          | Logout. Revokes the session and every token rotated from it.                                                                                                    |
+| `EndAll(ctx, userID)`             | Logs the user out on every device.                                                                                                                              |
+| `Cleanup(ctx)`                    | Run periodically to delete dead rows.                                                                                                                           |
 
 ## Timeouts and defaults
 
-| Setting | Default | Meaning |
-|---|---|---|
-| `IdleTTL` | 30m | The session expires when there's no activity for this long. |
-| `AbsoluteTTL` | 24h | The hard limit from login. It's never extended, even by rotation. |
-| `RotateEvery` | 15m | The session gets a new token once this long has passed since the last rotation. |
-| `RotationGrace` | 30s | After a rotation, the previous token still works for this long. |
-| `TouchInterval` | 1m | The shortest gap between `last_seen_at` writes. |
-| `Retention` | 7d | How long dead rows are kept before `Cleanup` deletes them. |
+| Setting         | Default | Meaning                                                                         |
+| --------------- | ------- | ------------------------------------------------------------------------------- |
+| `IdleTTL`       | 30m     | The session expires when there's no activity for this long.                     |
+| `AbsoluteTTL`   | 24h     | The hard limit from login. It's never extended, even by rotation.               |
+| `RotateEvery`   | 15m     | The session gets a new token once this long has passed since the last rotation. |
+| `RotationGrace` | 30s     | After a rotation, the previous token still works for this long.                 |
+| `TouchInterval` | 1m      | The shortest gap between `last_seen_at` writes.                                 |
+| `Retention`     | 7d      | How long dead rows are kept before `Cleanup` deletes them.                      |
 
 `Config.Validate` requires every value to be greater than 0, and also `IdleTTL < AbsoluteTTL`, `RotateEvery < IdleTTL`, `RotationGrace < RotateEvery` and `TouchInterval < IdleTTL`.
 

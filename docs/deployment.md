@@ -2,17 +2,11 @@
 
 `docker-compose.yml` runs the whole stack: Caddy in front, two app instances, and Postgres.
 
-```
-client ──HTTPS──> caddy :443 ──HTTP──> app1 :8080 ─┐
-                       │          └──> app2 :8080 ─┴──> postgres :5432
-                       └── :80 redirects to HTTPS
-```
-
-| Service | Image | Published ports | Role |
-|---|---|---|---|
-| `caddy` | `caddy:2` | 80, 443 (TCP and UDP) | HTTPS, load balancing, health checks, security headers |
-| `app1`, `app2` | built from `Dockerfile` | none | The Go server, two identical copies |
-| `postgres` | `postgres:17` | 5432 (for development) | Users, sessions, migrations |
+| Service        | Image                   | Published ports        | Role                                                   |
+| -------------- | ----------------------- | ---------------------- | ------------------------------------------------------ |
+| `caddy`        | `caddy:2`               | 80, 443 (TCP and UDP)  | HTTPS, load balancing, health checks, security headers |
+| `app1`, `app2` | built from `Dockerfile` | none                   | The Go server, two identical copies                    |
+| `postgres`     | `postgres:17`           | 5432 (for development) | Users, sessions, migrations                            |
 
 ## Running the stack
 
@@ -22,7 +16,7 @@ openssl rand -base64 32   # paste as TOKEN_PEPPER in .env
 docker-compose up -d --build --wait
 ```
 
-The app instances apply migrations on startup, so no schema step is needed. Check that everything is up:
+The app instances apply migrations on startup.
 
 ```bash
 curl --cacert caddy-root.crt https://localhost/healthz
@@ -94,12 +88,3 @@ So if a client sends `X-Forwarded-For: 6.6.6.6` and connects from `198.51.100.9`
 `docker-compose.yml` fixes the network's subnet to `172.30.0.0/24` and sets `TRUSTED_PROXIES` to the same range, so the two always match. Without the fixed subnet, Docker picks a different range per machine. The whole subnet is trusted, not only Caddy, but nothing else on it sends HTTP requests to the app. To trust only Caddy, give it a fixed `ipv4_address` and use that single IP. If the range clashes with a network on the server, change both values together.
 
 On macOS with colima, `client_ip` shows `172.30.0.1`, the network gateway, because colima's port forwarding hides the real address. On a Linux server with published ports, Caddy sees the real client.
-
-## Before going to production
-
-- Stop publishing Postgres's port 5432, so the database is reachable only inside the Compose network.
-- Use a strong `POSTGRES_PASSWORD` and a fresh `TOKEN_PEPPER`, kept in a password manager or secrets store. Changing the pepper ends every session.
-- Back up Postgres, for example with a daily `pg_dump` to off-site storage.
-- Add rate limiting on `/auth/login` and `/auth/register`.
-- Consider JSON logs (`slog.NewJSONHandler` in `main.go`) so a log tool can parse them.
-- Build images in CI and push them to a registry, instead of building on the server.

@@ -51,9 +51,3 @@ Authenticated endpoints accept the session token in either of two ways:
 If both are sent, the cookie wins.
 
 When a request rotates the session, the response updates the cookie and also returns the new token in an `X-Session-Token` header. Bearer clients must switch to it. The previous token keeps working for `RotationGrace` (30 seconds), so requests already in flight don't fail. An invalid session returns `401` and clears the cookie.
-
-## Not covered yet
-
-- Rate limiting on `/auth/login` and `/auth/register`.
-- CSRF tokens. `SameSite=Lax` stops other sites from sending the cookie with cross-site `POST` requests, and requiring `application/json` blocks plain HTML form posts. That's enough for same-site browser clients.
-- CORS headers for browser clients on another origin.

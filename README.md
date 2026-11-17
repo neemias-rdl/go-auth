@@ -41,7 +41,7 @@ go test ./...
 ## Docs
 
 - [Database](docs/database.md): Postgres setup, tables and sqlc code generation
-- [Secrets and hashing](docs/security.md): password hashing, token hashing and the pepper
+- [Secrets and hashing](docs/secrets-hashing.md): password hashing, token hashing and the pepper
 - [Accounts](docs/accounts.md): registration, login checks, password changes and deactivation
 - [Sessions](docs/sessions.md): lifecycle, timeouts, rotation and grace
 - [HTTP API](docs/api.md): endpoints, request bodies, status codes and session transport
