@@ -13,10 +13,12 @@ pkg/                  # Public, importable packages
 internal/             # Private application code
   app/                # Config from env and wiring of all services into the server
   store/              # Database connection and table setup
-    schema.sql        #   Postgres schema (source of truth for sqlc)
+    migrations/       #   Numbered SQL migrations, applied on startup (source of truth for sqlc)
     queries/          #   sqlc query files
     db/               #   sqlc-generated code (do not edit)
     store.go          #   Pool, Close, WithTx
+    migrate.go        #   Migration runner
+    migrator/         #   SQL used by the migration runner
     storetest/        #   In-memory fake of the session and user queries, for tests
   token/              # Session token generation and peppered hashing
   hashing/            # Password hashing and verification

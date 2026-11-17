@@ -6,7 +6,7 @@
 go test ./...
 ```
 
-The `internal/store` integration tests need a database with the current schema, and they're skipped when `DATABASE_URL` isn't set:
+The `internal/store` integration tests run against Postgres (the migration test uses its own throwaway schema), and they're skipped when `DATABASE_URL` isn't set:
 
 ```bash
 DATABASE_URL=postgres://user:password@localhost:5432/db?sslmode=disable go test ./internal/store/...
@@ -29,7 +29,7 @@ go run ./cmd/go-auth
 
 `internal/app` reads these variables (`LoadConfig`) and wires every service into the server (`New`); `cmd/go-auth` only connects the two to OS signals. Session timeouts and hashing parameters are part of `app.Config` but aren't read from the environment yet.
 
-The server also deletes dead sessions once an hour, and shuts down gracefully on `SIGINT` or `SIGTERM`.
+Before serving, the server applies pending database migrations (see [database.md](database.md#migrations)). It also deletes dead sessions once an hour, and shuts down gracefully on `SIGINT` or `SIGTERM`.
 
 ## Logging
 

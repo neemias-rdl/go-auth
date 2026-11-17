@@ -38,6 +38,10 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := st.Migrate(ctx); err != nil {
+		st.Close()
+		return nil, err
+	}
 
 	sessions, err := session.New(st, tokens, cfg.Session, nil)
 	if err != nil {
