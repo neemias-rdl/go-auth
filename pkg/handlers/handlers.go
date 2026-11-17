@@ -48,7 +48,7 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 	}
 	acc, err := h.accounts.Register(r.Context(), req.Email, req.Password)
 	if err != nil {
-		writeAccountError(w, err)
+		writeAccountError(w, r, err)
 		return
 	}
 	writeData(w, http.StatusCreated, toAccountResponse(acc))
@@ -61,7 +61,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	acc, err := h.accounts.VerifyCredentials(r.Context(), req.Email, req.Password)
 	if err != nil {
-		writeAccountError(w, err)
+		writeAccountError(w, r, err)
 		return
 	}
 	h.startSession(w, r, acc, http.StatusOK)
@@ -70,7 +70,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	auth, _ := middleware.FromContext(r.Context())
 	if err := h.sessions.End(r.Context(), auth.Token); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
+		internalError(w, r, err)
 		return
 	}
 	middleware.ClearSessionCookie(w, h.cookie)
@@ -80,7 +80,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) logoutAll(w http.ResponseWriter, r *http.Request) {
 	auth, _ := middleware.FromContext(r.Context())
 	if err := h.sessions.EndAll(r.Context(), auth.Session.UserID); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
+		internalError(w, r, err)
 		return
 	}
 	middleware.ClearSessionCookie(w, h.cookie)
@@ -91,7 +91,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	auth, _ := middleware.FromContext(r.Context())
 	acc, err := h.accounts.Get(r.Context(), auth.Session.UserID)
 	if err != nil {
-		writeAccountError(w, err)
+		writeAccountError(w, r, err)
 		return
 	}
 	writeData(w, http.StatusOK, toAccountResponse(acc))
@@ -104,12 +104,12 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	auth, _ := middleware.FromContext(r.Context())
 	if err := h.accounts.ChangePassword(r.Context(), auth.Session.UserID, req.CurrentPassword, req.NewPassword); err != nil {
-		writeAccountError(w, err)
+		writeAccountError(w, r, err)
 		return
 	}
 	acc, err := h.accounts.Get(r.Context(), auth.Session.UserID)
 	if err != nil {
-		writeAccountError(w, err)
+		writeAccountError(w, r, err)
 		return
 	}
 	h.startSession(w, r, acc, http.StatusOK)
@@ -123,15 +123,15 @@ func (h *Handler) deactivate(w http.ResponseWriter, r *http.Request) {
 	auth, _ := middleware.FromContext(r.Context())
 	acc, err := h.accounts.Get(r.Context(), auth.Session.UserID)
 	if err != nil {
-		writeAccountError(w, err)
+		writeAccountError(w, r, err)
 		return
 	}
 	if _, err := h.accounts.VerifyCredentials(r.Context(), acc.Email, req.Password); err != nil {
-		writeAccountError(w, err)
+		writeAccountError(w, r, err)
 		return
 	}
 	if err := h.accounts.Deactivate(r.Context(), acc.ID); err != nil {
-		writeAccountError(w, err)
+		writeAccountError(w, r, err)
 		return
 	}
 	middleware.ClearSessionCookie(w, h.cookie)
@@ -141,7 +141,7 @@ func (h *Handler) deactivate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, acc account.Account, status int) {
 	token, sess, err := h.sessions.Create(r.Context(), acc.ID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
+		internalError(w, r, err)
 		return
 	}
 	middleware.SetSessionCookie(w, h.cookie, token, sess.ExpiresAt)
@@ -166,7 +166,8 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
-func writeAccountError(w http.ResponseWriter, err error) {
+func writeAccountError(w http.ResponseWriter, r *http.Request, err error) {
+	middleware.RecordError(r.Context(), err)
 	switch {
 	case errors.Is(err, account.ErrInvalidEmail):
 		writeError(w, http.StatusBadRequest, "invalid email")
@@ -183,6 +184,11 @@ func writeAccountError(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}
+}
+
+func internalError(w http.ResponseWriter, r *http.Request, err error) {
+	middleware.RecordError(r.Context(), err)
+	writeError(w, http.StatusInternalServerError, "internal error")
 }
 
 func writeData[T any](w http.ResponseWriter, status int, data T) {

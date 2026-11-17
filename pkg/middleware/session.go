@@ -75,14 +75,17 @@ func RequireSession(sessions *session.Service, cfg CookieConfig) func(http.Handl
 
 			sess, rotatedToken, err := sessions.Authenticate(r.Context(), token)
 			if errors.Is(err, session.ErrInvalidSession) {
+				RecordError(r.Context(), err)
 				ClearSessionCookie(w, cfg)
 				writeError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
 			if err != nil {
+				RecordError(r.Context(), err)
 				writeError(w, http.StatusInternalServerError, "internal error")
 				return
 			}
+			recordUser(r.Context(), sess.UserID.String())
 
 			if rotatedToken != "" {
 				SetSessionCookie(w, cfg, rotatedToken, sess.ExpiresAt)

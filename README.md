@@ -9,7 +9,7 @@ cmd/
   go-auth/main.go     # Entry point: loads config, builds the app, runs it
 pkg/                  # Public, importable packages
   handlers/           # HTTP endpoints under /auth
-  middleware/         # Session authentication and cookie helpers
+  middleware/         # Session authentication, cookie helpers, request logging
 internal/             # Private application code
   app/                # Config from env and wiring of all services into the server
   store/              # Database connection and table setup
@@ -40,4 +40,4 @@ go test ./...
 - [Accounts](docs/accounts.md): registration, login checks, password changes and deactivation
 - [Sessions](docs/sessions.md): lifecycle, timeouts, rotation and grace
 - [HTTP API](docs/api.md): endpoints, request bodies, status codes and session transport
-- [Development](docs/development.md): tests, configuration and running the app
+- [Development](docs/development.md): tests, configuration, running the app and logging

@@ -13,6 +13,7 @@ import (
 	"go-auth/internal/store"
 	"go-auth/internal/token"
 	"go-auth/pkg/handlers"
+	"go-auth/pkg/middleware"
 )
 
 type App struct {
@@ -54,7 +55,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		store:    st,
 		Accounts: accounts,
 		Sessions: sessions,
-		Handler:  handlers.New(accounts, sessions, cfg.Cookie).Routes(),
+		Handler:  middleware.Logging(slog.Default())(handlers.New(accounts, sessions, cfg.Cookie).Routes()),
 	}, nil
 }
 
