@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -172,17 +173,25 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, acc accou
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		writeError(w, http.StatusUnsupportedMediaType, errUnsupportedMediaType.Error())
+	ct := r.Header.Get("Content-Type")
+	if mt, _, err := mime.ParseMediaType(ct); err != nil || mt != "application/json" {
+		middleware.RecordError(r.Context(), fmt.Errorf("%w: got %q", errUnsupportedMediaType, ct))
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported media type")
 		return false
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
+		middleware.RecordError(r.Context(), fmt.Errorf("handlers: decode body: %w", err))
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return false
+		}
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return false
 	}
 	if dec.Decode(&struct{}{}) != io.EOF {
+		middleware.RecordError(r.Context(), errors.New("handlers: decode body: trailing data after JSON value"))
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return false
 	}

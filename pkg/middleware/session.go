@@ -21,6 +21,8 @@ const (
 	InsecureCookieName = "session"
 )
 
+var errMissingToken = errors.New("middleware: no session token in request")
+
 var DefaultCookieConfig = CookieConfig{Name: HostCookieName, Secure: true}
 
 type Auth struct {
@@ -74,6 +76,7 @@ func RequireSession(sessions *session.Service, cfg CookieConfig) func(http.Handl
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := TokenFromRequest(r, cfg)
 			if token == "" {
+				RecordError(r.Context(), errMissingToken)
 				writeError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
