@@ -5,6 +5,9 @@ Go authentication middleware and client.
 ## Structure
 
 ```
+Caddyfile             # HTTPS and load balancing in front of the app
+Dockerfile            # App image (distroless, non-root)
+docker-compose.yml    # Caddy, two app instances and Postgres
 cmd/
   go-auth/main.go     # Entry point: loads config, builds the app, runs it
 pkg/                  # Public, importable packages
@@ -31,7 +34,7 @@ internal/             # Private application code
 ```bash
 cp .env.example .env
 openssl rand -base64 32   # paste as TOKEN_PEPPER in .env
-docker compose up -d --wait
+docker-compose up -d --build --wait
 go test ./...
 ```
 
@@ -42,4 +45,5 @@ go test ./...
 - [Accounts](docs/accounts.md): registration, login checks, password changes and deactivation
 - [Sessions](docs/sessions.md): lifecycle, timeouts, rotation and grace
 - [HTTP API](docs/api.md): endpoints, request bodies, status codes and session transport
+- [Deployment](docs/deployment.md): Docker image, Caddy load balancing, HTTPS and client IPs
 - [Development](docs/development.md): tests, configuration, running the app and logging
