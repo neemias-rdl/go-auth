@@ -42,4 +42,6 @@ A rotation adds a new row that keeps the original `started_at` and `expires_at`.
 
 Every query takes `now` from the service's clock instead of calling SQL `now()`, so tests can control time.
 
+A user's sessions all end when the account is deactivated or its password is changed (see [accounts.md](accounts.md)). Sessions of a deactivated user are also refused at lookup.
+
 Sessions end for everyone when the token pepper changes or when the database is recreated (`docker compose down -v`).

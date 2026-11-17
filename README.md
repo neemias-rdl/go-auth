@@ -16,11 +16,11 @@ internal/             # Private application code
     queries/          #   sqlc query files
     db/               #   sqlc-generated code (do not edit)
     store.go          #   Pool, Close, WithTx
-    storetest/        #   In-memory fake store for tests
+    storetest/        #   In-memory fake of the session and user queries, for tests
   token/              # Session token generation and peppered hashing
   hashing/            # Password hashing and verification
   session/            # Session lifecycle service
-  account/            # Account (user) models and services
+  account/            # Registration, login checks, password changes, deactivation
 ```
 
 ## Quick start
@@ -36,5 +36,6 @@ go test ./...
 
 - [Database](docs/database.md): Postgres setup, tables and sqlc code generation
 - [Secrets and hashing](docs/security.md): password hashing, token hashing and the pepper
+- [Accounts](docs/accounts.md): registration, login checks, password changes and deactivation
 - [Sessions](docs/sessions.md): lifecycle, timeouts, rotation and grace
 - [Development](docs/development.md): tests and running the app
