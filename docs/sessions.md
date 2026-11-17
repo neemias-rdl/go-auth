@@ -44,4 +44,4 @@ Every query takes `now` from the service's clock instead of calling SQL `now()`,
 
 A user's sessions all end when the account is deactivated or its password is changed (see [accounts.md](accounts.md)). Sessions of a deactivated user are also refused at lookup.
 
-Sessions end for everyone when the token pepper changes or when the database is recreated (`docker compose down -v`).
+Sessions end for everyone when the token pepper changes or when the database is recreated (`docker-compose down -v`).

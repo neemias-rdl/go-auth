@@ -11,7 +11,7 @@ cp .env.example .env
 Postgres 17 runs via Docker Compose. On first start of an empty volume, the container applies `internal/store/schema.sql` automatically.
 
 ```bash
-docker compose up -d --wait
+docker-compose up -d --wait
 ```
 
 Default connection string (override with `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`):
@@ -23,7 +23,7 @@ postgres://user:password@localhost:5432/db?sslmode=disable
 The schema is plain SQL with no migration tool. After changing `schema.sql`, recreate the database (this deletes all data):
 
 ```bash
-docker compose down -v && docker compose up -d --wait
+docker-compose down -v && docker-compose up -d --wait
 ```
 
 ### Tables
