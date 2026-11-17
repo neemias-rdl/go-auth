@@ -19,7 +19,7 @@ func serveLogged(t *testing.T, h http.HandlerFunc) (*httptest.ResponseRecorder, 
 	req := httptest.NewRequest("POST", "/auth/login", nil)
 	req.Header.Set("Authorization", "Bearer secret-token")
 	rec := httptest.NewRecorder()
-	Logging(logger)(h).ServeHTTP(rec, req)
+	Logging(logger, nil)(h).ServeHTTP(rec, req)
 
 	var entry map[string]any
 	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {

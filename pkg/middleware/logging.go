@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 )
 
@@ -62,7 +63,7 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter {
 	return r.ResponseWriter
 }
 
-func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
+func Logging(logger *slog.Logger, trustedProxies []netip.Prefix) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -91,7 +92,7 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 					slog.Int("status", rec.status),
 					slog.Int("bytes", rec.bytes),
 					slog.Duration("duration", time.Since(start)),
-					slog.String("remote", r.RemoteAddr),
+					slog.String("client_ip", ClientIP(r, trustedProxies).String()),
 				}
 				if info.userID != "" {
 					attrs = append(attrs, slog.String("user_id", info.userID))
