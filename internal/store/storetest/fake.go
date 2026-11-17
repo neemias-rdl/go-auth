@@ -10,17 +10,27 @@ import (
 	"go-auth/internal/store/db"
 )
 
-// Store is an in-memory session store that mirrors internal/store/queries/sessions.sql.
-// Unimplemented db.Querier methods panic.
+// Store is an in-memory store that mirrors the session and user queries in
+// internal/store/queries. Unimplemented db.Querier methods panic.
+// Sessions of users not in Users are treated as belonging to active users.
 type Store struct {
 	db.Querier
 	Rows    map[string]*db.Session
+	Users   map[uuid.UUID]*db.User
+	Now     func() time.Time
 	Touches int
 	TXs     int
 }
 
 func New() *Store {
-	return &Store{Rows: make(map[string]*db.Session)}
+	return &Store{Rows: make(map[string]*db.Session), Users: make(map[uuid.UUID]*db.User)}
+}
+
+func (f *Store) now() time.Time {
+	if f.Now != nil {
+		return f.Now()
+	}
+	return time.Now()
 }
 
 func (f *Store) WithTx(_ context.Context, fn func(q db.Querier) error) error {
@@ -44,6 +54,7 @@ func (f *Store) CreateSession(_ context.Context, arg db.CreateSessionParams) (db
 func (f *Store) GetSessionForAuth(_ context.Context, arg db.GetSessionForAuthParams) (db.Session, error) {
 	row, ok := f.Rows[string(arg.SessionIDHash)]
 	if !ok ||
+		!f.userActive(row.UserID) ||
 		!row.ExpiresAt.After(arg.Now) ||
 		!row.LastSeenAt.After(arg.IdleCutoff) ||
 		(row.RevokedAt != nil && (row.ReplacedBy == nil || !row.RevokedAt.After(arg.GraceCutoff))) {
