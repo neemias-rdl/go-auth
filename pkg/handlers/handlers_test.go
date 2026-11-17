@@ -109,7 +109,7 @@ func TestRegisterLoginMeLogout(t *testing.T) {
 	h.expect(c, "GET", "/auth/me", nil, http.StatusUnauthorized)
 
 	login := h.expect(c, "POST", "/auth/login", creds("alice@example.com", "secret"), http.StatusOK)
-	if login["token"] == "" || login["account"].(map[string]any)["id"] != reg["id"] {
+	if login["account"].(map[string]any)["id"] != reg["id"] {
 		t.Fatalf("login = %v", login)
 	}
 	me := h.expect(c, "GET", "/auth/me", nil, http.StatusOK)
@@ -125,9 +125,13 @@ func TestBearerToken(t *testing.T) {
 	h := newHarness(t)
 	c := &http.Client{}
 	h.expect(c, "POST", "/auth/register", creds("alice@example.com", "secret"), http.StatusCreated)
-	tok := h.expect(c, "POST", "/auth/login", creds("alice@example.com", "secret"), http.StatusOK)["token"].(string)
+	resp, _ := h.do(c, "POST", "/auth/login", creds("alice@example.com", "secret"))
+	if resp.StatusCode != http.StatusOK || len(resp.Cookies()) == 0 {
+		t.Fatalf("login = %d, cookies %v", resp.StatusCode, resp.Cookies())
+	}
+	tok := resp.Cookies()[0].Value
 
-	resp, _ := h.do(c, "GET", "/auth/me", nil, "Authorization", "Bearer "+tok)
+	resp, _ = h.do(c, "GET", "/auth/me", nil, "Authorization", "Bearer "+tok)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("bearer me = %d", resp.StatusCode)
 	}

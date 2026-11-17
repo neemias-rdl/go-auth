@@ -19,7 +19,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if cfg.Addr != ":8080" || !cfg.Cookie.Secure || cfg.Cookie.Name != "session" || len(cfg.TokenPepper) != 32 {
+	if cfg.Addr != ":8080" || !cfg.Cookie.Secure || cfg.Cookie.Name != "__Host-session" || len(cfg.TokenPepper) != 32 {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 	if cfg.Session != session.DefaultConfig {
@@ -34,7 +34,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if cfg.Addr != "127.0.0.1:9000" || cfg.Cookie.Secure {
+	if cfg.Addr != "127.0.0.1:9000" || cfg.Cookie.Secure || cfg.Cookie.Name != "session" {
 		t.Fatalf("overrides not applied: %+v", cfg)
 	}
 }

@@ -145,7 +145,7 @@ func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, acc accou
 		return
 	}
 	middleware.SetSessionCookie(w, h.cookie, token, sess.ExpiresAt)
-	writeData(w, status, loginResponse{Account: toAccountResponse(acc), Token: token, ExpiresAt: sess.ExpiresAt})
+	writeData(w, status, loginResponse{Account: toAccountResponse(acc), ExpiresAt: sess.ExpiresAt})
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {

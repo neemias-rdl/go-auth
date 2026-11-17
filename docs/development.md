@@ -25,7 +25,7 @@ go run ./cmd/go-auth
 | `DATABASE_URL` | required | Postgres connection string. |
 | `TOKEN_PEPPER` | required | Base64 secret of at least 32 bytes (`openssl rand -base64 32`). |
 | `ADDR` | `:8080` | Listen address. |
-| `COOKIE_SECURE` | `true` | Sets the `Secure` flag on the session cookie. Use `false` only for local HTTP. |
+| `COOKIE_SECURE` | `true` | Sets the `Secure` flag on the session cookie. Use `false` only for local HTTP; it also drops the `__Host-` cookie prefix. |
 
 `internal/app` reads these variables (`LoadConfig`) and wires every service into the server (`New`); `cmd/go-auth` only connects the two to OS signals. Session timeouts and hashing parameters are part of `app.Config` but aren't read from the environment yet.
 

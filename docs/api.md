@@ -16,7 +16,7 @@ Every JSON response uses the same envelope: successful responses put their paylo
 | Method and path | Auth | Body | Success |
 |---|---|---|---|
 | `POST /auth/register` | No | `{"email", "password"}` | `201`, with the account in `data` |
-| `POST /auth/login` | No | `{"email", "password"}` | `200`, with `{"account", "token", "expires_at"}` in `data`, and sets the session cookie |
+| `POST /auth/login` | No | `{"email", "password"}` | `200`, with `{"account", "expires_at"}` in `data`, and sets the session cookie |
 | `GET /auth/me` | Yes | None | `200`, with the account in `data` |
 | `POST /auth/password` | Yes | `{"current_password", "new_password"}` | `200` with a new session, like login |
 | `POST /auth/logout` | Yes | None | `204`, and clears the cookie |
@@ -44,8 +44,8 @@ Changing the password ends every session, including the current one, so the resp
 
 Authenticated endpoints accept the session token in either of two ways:
 
-- **Cookie (browsers):** login sets an `HttpOnly`, `SameSite=Lax` cookie named `session`, with `Path=/`, expiring at the session's absolute deadline. It's `Secure` unless `COOKIE_SECURE=false`.
-- **Bearer header (API clients):** `Authorization: Bearer <token>`, using the `token` from the login response.
+- **Cookie (browsers):** login sets an `HttpOnly`, `SameSite=Lax` cookie named `__Host-session` (plain `session` when `COOKIE_SECURE=false`, since browsers reject `__Host-` cookies without `Secure`), with `Path=/`, expiring at the session's absolute deadline. It's `Secure` unless `COOKIE_SECURE=false`.
+- **Bearer header (API clients):** `Authorization: Bearer <token>`, using the session cookie value from the login response's `Set-Cookie` header. The token is never in a response body.
 
 If both are sent, the cookie wins.
 

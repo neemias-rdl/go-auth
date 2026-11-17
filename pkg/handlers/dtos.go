@@ -35,7 +35,6 @@ type accountResponse struct {
 
 type loginResponse struct {
 	Account   accountResponse `json:"account"`
-	Token     string          `json:"token"`
 	ExpiresAt time.Time       `json:"expires_at"`
 }
 

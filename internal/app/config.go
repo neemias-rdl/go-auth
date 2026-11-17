@@ -38,8 +38,6 @@ var defaultConfig = Config{
 	ShutdownTimeout: 10 * time.Second,
 }
 
-// LoadConfig takes os.Getenv (or a fake in tests) so it never reads the
-// process environment directly.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg := defaultConfig
 
@@ -64,6 +62,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("%w: %q", ErrInvalidCookieFlag, v)
 		}
 		cfg.Cookie.Secure = secure
+		if !secure {
+			cfg.Cookie.Name = middleware.InsecureCookieName
+		}
 	}
 
 	return cfg, nil

@@ -16,7 +16,12 @@ type CookieConfig struct {
 	Secure bool
 }
 
-var DefaultCookieConfig = CookieConfig{Name: "session", Secure: true}
+const (
+	HostCookieName     = "__Host-session"
+	InsecureCookieName = "session"
+)
+
+var DefaultCookieConfig = CookieConfig{Name: HostCookieName, Secure: true}
 
 type Auth struct {
 	Session session.Session
