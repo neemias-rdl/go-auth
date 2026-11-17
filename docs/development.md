@@ -14,10 +14,10 @@ DATABASE_URL=postgres://user:password@localhost:5432/db?sslmode=disable go test 
 
 ## Run
 
-The server reads its settings from the environment; it doesn't load `.env` itself. Export the file first:
+At startup the server loads `.env` from the working directory if it exists. Variables already set in the environment take precedence, so production can skip the file entirely and set real variables instead.
 
 ```bash
-set -a; source .env; set +a; go run ./cmd/go-auth
+go run ./cmd/go-auth
 ```
 
 | Variable | Default | Meaning |
