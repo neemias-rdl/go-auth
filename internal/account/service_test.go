@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -18,10 +19,36 @@ import (
 
 var testParams = hashing.Params{Memory: 8 * 1024, Iterations: 1, Parallelism: 1, SaltLen: 16, KeyLen: 32}
 
+type sentMail struct{ to, subject, body string }
+
+type fakeMailer struct {
+	sent []sentMail
+	err  error
+}
+
+func (m *fakeMailer) Send(_ context.Context, to, subject, body string) error {
+	m.sent = append(m.sent, sentMail{to, subject, body})
+	return m.err
+}
+
+func (m *fakeMailer) lastToken(t *testing.T) string {
+	t.Helper()
+	if len(m.sent) == 0 {
+		t.Fatal("no email sent")
+	}
+	_, rest, ok := strings.Cut(m.sent[len(m.sent)-1].body, "token=")
+	if !ok {
+		t.Fatal("no token in email")
+	}
+	return strings.Fields(rest)[0]
+}
+
 type harness struct {
 	svc      *Service
 	sessions *session.Service
 	store    *storetest.Store
+	mailer   *fakeMailer
+	verify   Verification
 	clock    time.Time
 }
 
@@ -36,16 +63,16 @@ func newHasher(t *testing.T, p hashing.Params) *hashing.Hasher {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{store: storetest.New(), clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	h := &harness{store: storetest.New(), mailer: &fakeMailer{}, clock: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	now := func() time.Time { return h.clock }
 	h.store.Now = now
 
-	var err error
-	h.svc, err = New(h.store, newHasher(t, testParams), now)
+	tokens, err := token.New(bytes.Repeat([]byte{1}, token.MinPepperLen))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens, err := token.New(bytes.Repeat([]byte{1}, token.MinPepperLen))
+	h.verify = Verification{Tokens: tokens, Mailer: h.mailer, BaseURL: &url.URL{Scheme: "https", Host: "auth.example.com"}, TTL: 24 * time.Hour}
+	h.svc, err = New(h.store, newHasher(t, testParams), h.verify, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,13 +83,26 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-func (h *harness) register(t *testing.T, email, password string) Account {
+func (h *harness) registerUnverified(t *testing.T, email, password string) Account {
 	t.Helper()
 	a, err := h.svc.Register(context.Background(), email, password)
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	return a
+}
+
+func (h *harness) register(t *testing.T, email, password string) Account {
+	t.Helper()
+	a := h.registerUnverified(t, email, password)
+	if err := h.svc.VerifyEmail(context.Background(), h.mailer.lastToken(t)); err != nil {
+		t.Fatalf("VerifyEmail: %v", err)
+	}
+	got, err := h.svc.Get(context.Background(), a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 func (h *harness) login(t *testing.T, userID uuid.UUID) string {
@@ -155,7 +195,7 @@ func TestVerifyCredentialsRehashes(t *testing.T) {
 
 	stronger := testParams
 	stronger.Iterations = 2
-	svc, err := New(h.store, newHasher(t, stronger), func() time.Time { return h.clock })
+	svc, err := New(h.store, newHasher(t, stronger), h.verify, func() time.Time { return h.clock })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +348,11 @@ func TestGet(t *testing.T) {
 }
 
 func TestNewRejectsNilDependencies(t *testing.T) {
-	if _, err := New(nil, newHasher(t, testParams), nil); !errors.Is(err, ErrNilDependency) {
+	h := newHarness(t)
+	if _, err := New(nil, newHasher(t, testParams), h.verify, nil); !errors.Is(err, ErrNilDependency) {
 		t.Fatalf("err = %v, want ErrNilDependency", err)
+	}
+	if _, err := New(h.store, newHasher(t, testParams), Verification{}, nil); !errors.Is(err, ErrNilDependency) {
+		t.Fatalf("missing verification err = %v, want ErrNilDependency", err)
 	}
 }

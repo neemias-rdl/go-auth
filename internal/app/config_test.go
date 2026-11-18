@@ -3,8 +3,11 @@ package app
 import (
 	"encoding/base64"
 	"errors"
+	netmail "net/mail"
 	"testing"
+	"time"
 
+	"go-auth/internal/mail"
 	"go-auth/internal/session"
 )
 
@@ -24,6 +27,34 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 	if cfg.Session != session.DefaultConfig {
 		t.Fatalf("session config = %+v", cfg.Session)
+	}
+	if cfg.BaseURL.String() != "http://localhost:8080" || cfg.VerificationTTL != 24*time.Hour {
+		t.Fatalf("base url = %v, ttl = %v", cfg.BaseURL, cfg.VerificationTTL)
+	}
+	if cfg.SMTPEnabled() || cfg.SMTP.Port != "587" || !cfg.SMTP.RequireTLS {
+		t.Fatalf("smtp defaults = %+v", cfg.SMTP)
+	}
+}
+
+func TestLoadConfigMailOverrides(t *testing.T) {
+	cfg, err := LoadConfig(env(map[string]string{
+		"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper,
+		"APP_BASE_URL": "https://auth.example.com/", "VERIFICATION_TTL": "2h",
+		"SMTP_HOST": "smtp.example.com", "SMTP_PORT": "2525", "SMTP_USER": "u", "SMTP_PASSWORD": "p",
+		"SMTP_FROM": "Go Auth <no-reply@example.com>", "SMTP_REQUIRE_TLS": "false",
+	}))
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.BaseURL.String() != "https://auth.example.com" || cfg.VerificationTTL != 2*time.Hour {
+		t.Fatalf("base url = %v, ttl = %v", cfg.BaseURL, cfg.VerificationTTL)
+	}
+	want := mail.SMTPConfig{
+		Host: "smtp.example.com", Port: "2525", User: "u", Password: "p",
+		From: netmail.Address{Name: "Go Auth", Address: "no-reply@example.com"},
+	}
+	if !cfg.SMTPEnabled() || cfg.SMTP != want {
+		t.Fatalf("smtp = %+v, want %+v", cfg.SMTP, want)
 	}
 }
 
@@ -54,6 +85,14 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"weak pepper", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": "tokenpepper"}, ErrInvalidPepper},
 		{"bad trusted proxies", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "TRUSTED_PROXIES": "nope"}, ErrInvalidProxies},
 		{"bad cookie flag", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "COOKIE_SECURE": "maybe"}, ErrInvalidCookieFlag},
+		{"relative base url", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "APP_BASE_URL": "/auth"}, ErrInvalidBaseURL},
+		{"non-http base url", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "APP_BASE_URL": "ftp://x"}, ErrInvalidBaseURL},
+		{"base url with query", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "APP_BASE_URL": "https://x?a=1"}, ErrInvalidBaseURL},
+		{"bad verification ttl", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "VERIFICATION_TTL": "-1h"}, ErrInvalidVerifyTTL},
+		{"smtp host without from", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_HOST": "smtp.example.com"}, ErrMissingSMTPFrom},
+		{"bad smtp from", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_FROM": "nope"}, ErrInvalidSMTPFrom},
+		{"bad smtp port", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_PORT": "70000"}, ErrInvalidSMTPPort},
+		{"bad smtp tls flag", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_REQUIRE_TLS": "maybe"}, ErrInvalidSMTPTLSFlag},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

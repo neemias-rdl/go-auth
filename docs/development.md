@@ -27,10 +27,26 @@ go run ./cmd/go-auth
 | `ADDR`            | `:8080`  | Listen address.                                                                                                                                                                         |
 | `COOKIE_SECURE`   | `true`   | Sets the `Secure` flag on the session cookie. Use `false` only for local HTTP; it also drops the `__Host-` cookie prefix.                                                               |
 | `TRUSTED_PROXIES` | none     | Comma-separated IPs or CIDR ranges of reverse proxies in front of the app, such as `172.18.0.0/16`. Only requests from these addresses may set the client IP through `X-Forwarded-For`. |
+| `APP_BASE_URL`     | `http://localhost:8080` | Public `http(s)` URL that verification links start with. No query, fragment or credentials; a trailing `/` is dropped. |
+| `VERIFICATION_TTL` | `24h`    | How long a verification link stays valid, as a Go duration.                                                                                                                             |
+| `SMTP_HOST`        | none     | SMTP server. When empty, emails are logged instead of sent.                                                                                                                             |
+| `SMTP_PORT`        | `587`    | SMTP port.                                                                                                                                                                              |
+| `SMTP_USER`, `SMTP_PASSWORD` | none | SMTP login. Skipped when `SMTP_USER` is empty.                                                                                                                                  |
+| `SMTP_FROM`        | none     | Sender, such as `Go Auth <no-reply@example.com>`. Required when `SMTP_HOST` is set.                                                                                                     |
+| `SMTP_REQUIRE_TLS` | `true`   | Refuse to send when the server doesn't offer STARTTLS. Set `false` only for local servers such as Mailpit.                                                                              |
 
 `internal/app` reads these variables (`LoadConfig`) and wires every service into the server (`New`); `cmd/go-auth` only connects the two to OS signals. Session timeouts and hashing parameters are part of `app.Config` but aren't read from the environment yet.
 
 Before serving, the server applies pending database migrations (see [database.md](database.md#migrations)). It also deletes dead sessions once an hour, and shuts down gracefully on `SIGINT` or `SIGTERM`.
+
+## Email
+
+`internal/mail` defines `Mailer` (`Send(ctx, to, subject, body)`) with two implementations, and `app.New` picks one at startup:
+
+- **`LogMailer`**, when `SMTP_HOST` is empty: logs each email as `email (not sent)` with its full body, so you can copy the verification link from the output. Startup warns that emails aren't sent. Use it only in development, since the body contains the token.
+- **`SMTPMailer`** otherwise: connects to `SMTP_HOST:SMTP_PORT`, upgrades with STARTTLS (TLS 1.2 or newer, certificate checked against `SMTP_HOST`), logs in with PLAIN auth when `SMTP_USER` is set, and sends a plain-text UTF-8 message. With `SMTP_REQUIRE_TLS=true` it fails with `ErrTLSUnavailable` before sending anything if the server doesn't offer STARTTLS. Port 465 (implicit TLS) isn't supported.
+
+Both reject recipients that aren't valid addresses and subjects with line breaks, so headers can't be injected. To send real email locally, run Mailpit (see [deployment.md](deployment.md#email)).
 
 ## Logging
 

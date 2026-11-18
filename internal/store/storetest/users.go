@@ -1,6 +1,7 @@
 package storetest
 
 import (
+	"bytes"
 	"context"
 	"strings"
 
@@ -63,6 +64,34 @@ func (f *Store) DeactivateUser(_ context.Context, arg db.DeactivateUserParams) (
 	now := arg.Now
 	u.DeactivatedAt, u.UpdatedAt = &now, now
 	return 1, nil
+}
+
+func (f *Store) SetVerificationToken(_ context.Context, arg db.SetVerificationTokenParams) (int64, error) {
+	u, ok := f.Users[arg.ID]
+	if !ok || u.VerifiedAt != nil || u.DeactivatedAt != nil {
+		return 0, nil
+	}
+	expires := arg.ExpiresAt
+	u.VerificationTokenHash = append([]byte(nil), arg.TokenHash...)
+	u.VerificationExpiresAt, u.UpdatedAt = &expires, arg.Now
+	return 1, nil
+}
+
+func (f *Store) VerifyUserByTokenHash(_ context.Context, arg db.VerifyUserByTokenHashParams) (int64, error) {
+	for _, u := range f.Users {
+		if u.VerificationTokenHash == nil || !bytes.Equal(u.VerificationTokenHash, arg.TokenHash) {
+			continue
+		}
+		if u.VerifiedAt != nil || u.DeactivatedAt != nil ||
+			u.VerificationExpiresAt == nil || !u.VerificationExpiresAt.After(arg.Now) {
+			return 0, nil
+		}
+		now := arg.Now
+		u.VerifiedAt, u.UpdatedAt = &now, now
+		u.VerificationTokenHash, u.VerificationExpiresAt = nil, nil
+		return 1, nil
+	}
+	return 0, nil
 }
 
 func (f *Store) userActive(id uuid.UUID) bool {

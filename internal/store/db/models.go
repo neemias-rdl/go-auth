@@ -27,12 +27,15 @@ type Session struct {
 }
 
 type User struct {
-	ID             uuid.UUID  `json:"id"`
-	Email          string     `json:"email"`
-	HashedPassword string     `json:"hashed_password"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	DeactivatedAt  *time.Time `json:"deactivated_at"`
+	ID                    uuid.UUID  `json:"id"`
+	Email                 string     `json:"email"`
+	HashedPassword        string     `json:"hashed_password"`
+	CreatedAt             time.Time  `json:"created_at"`
+	UpdatedAt             time.Time  `json:"updated_at"`
+	DeactivatedAt         *time.Time `json:"deactivated_at"`
+	VerifiedAt            *time.Time `json:"verified_at"`
+	VerificationTokenHash []byte     `json:"verification_token_hash"`
+	VerificationExpiresAt *time.Time `json:"verification_expires_at"`
 }
 
 type UserPermission struct {

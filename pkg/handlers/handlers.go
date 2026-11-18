@@ -44,6 +44,8 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /healthz", h.health)
 	mux.HandleFunc("POST /auth/register", h.register)
 	mux.HandleFunc("POST /auth/login", h.login)
+	mux.HandleFunc("GET /auth/verify", h.verifyEmail)
+	mux.HandleFunc("POST /auth/verify/resend", h.resendVerification)
 	mux.Handle("POST /auth/logout", auth(http.HandlerFunc(h.logout)))
 	mux.Handle("POST /auth/logout-all", auth(http.HandlerFunc(h.logoutAll)))
 	mux.Handle("GET /auth/me", auth(http.HandlerFunc(h.me)))
@@ -89,6 +91,26 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.startSession(w, r, acc, http.StatusOK)
+}
+
+func (h *Handler) verifyEmail(w http.ResponseWriter, r *http.Request) {
+	if err := h.accounts.VerifyEmail(r.Context(), r.URL.Query().Get("token")); err != nil {
+		writeAccountError(w, r, err)
+		return
+	}
+	writeData(w, http.StatusOK, verifyResponse{Verified: true})
+}
+
+func (h *Handler) resendVerification(w http.ResponseWriter, r *http.Request) {
+	var req resendVerificationRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := h.accounts.ResendVerification(r.Context(), req.Email); err != nil {
+		writeAccountError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
@@ -211,6 +233,10 @@ func writeAccountError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 	case errors.Is(err, account.ErrDeactivated):
 		writeError(w, http.StatusForbidden, "account deactivated")
+	case errors.Is(err, account.ErrUnverified):
+		writeError(w, http.StatusForbidden, "email not verified")
+	case errors.Is(err, account.ErrInvalidToken):
+		writeError(w, http.StatusBadRequest, "invalid or expired verification link")
 	case errors.Is(err, account.ErrNotFound):
 		writeError(w, http.StatusNotFound, "account not found")
 	default:

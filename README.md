@@ -2,12 +2,16 @@
 
 Go authentication middleware and client.
 
+## Architecture overview
+
+![Architecture diagram](docs/assets/go-auth-arch-diagram.png)
+
 ## Structure
 
 ```
 Caddyfile             # HTTPS and load balancing in front of the app
 Dockerfile            # App image (distroless, non-root)
-docker-compose.yml    # Caddy, two app instances and Postgres
+docker-compose.yml    # Caddy, two app instances, Postgres and optional Mailpit
 cmd/
   go-auth/main.go     # Entry point: loads config, builds the app, runs it
 pkg/                  # Public, importable packages
@@ -25,8 +29,9 @@ internal/             # Private application code
     storetest/        #   In-memory fake of the session and user queries, for tests
   token/              # Session token generation and peppered hashing
   hashing/            # Password hashing and verification
+  mail/               # Mailer interface, SMTP sender and log-only sender
   session/            # Session lifecycle service
-  account/            # Registration, login checks, password changes, deactivation
+  account/            # Registration, email verification, login checks, password changes, deactivation
 ```
 
 ## Quick start
@@ -41,9 +46,10 @@ go test ./...
 ## Docs
 
 - [Database](docs/database.md): Postgres setup, tables and sqlc code generation
+- [Migrations](docs/migrations.md): how the schema is applied on startup and how to add a change
 - [Secrets and hashing](docs/secrets-hashing.md): password hashing, token hashing and the pepper
-- [Accounts](docs/accounts.md): registration, login checks, password changes and deactivation
+- [Accounts](docs/accounts.md): registration, email verification, login checks, password changes and deactivation
 - [Sessions](docs/sessions.md): lifecycle, timeouts, rotation and grace
 - [HTTP API](docs/api.md): endpoints, request bodies, status codes and session transport
 - [Deployment](docs/deployment.md): Docker image, Caddy load balancing, HTTPS and client IPs
-- [Development](docs/development.md): tests, configuration, running the app and logging
+- [Development](docs/development.md): tests, configuration, running the app, email and logging
