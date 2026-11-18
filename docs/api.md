@@ -5,7 +5,7 @@
 Every JSON response uses the same envelope: successful responses put their payload in `data`, and errors put a message in `error`.
 
 ```json
-{"data": {"id": "…", "email": "alice@example.com", "created_at": "…"}}
+{"data": {"id": "…", "email": "alice@example.com", "verified": false, "created_at": "…"}}
 {"error": "invalid credentials"}
 ```
 
@@ -18,13 +18,15 @@ Every JSON response uses the same envelope: successful responses put their paylo
 | `GET /healthz` | No | None | `200`, with `{"status": "ok"}` in `data`, when the database answers within 2 seconds; `503` otherwise |
 | `POST /auth/register` | No | `{"email", "password"}` | `201`, with the account in `data` |
 | `POST /auth/login` | No | `{"email", "password"}` | `200`, with `{"account", "expires_at"}` in `data`, and sets the session cookie |
+| `GET /auth/verify?token=…` | No | None | `200`, with `{"verified": true}` in `data` |
+| `POST /auth/verify/resend` | No | `{"email"}` | `202` with no body, whether or not the account exists or needs verifying |
 | `GET /auth/me` | Yes | None | `200`, with the account in `data` |
 | `POST /auth/password` | Yes | `{"current_password", "new_password"}` | `200` with a new session, like login |
 | `POST /auth/logout` | Yes | None | `204`, and clears the cookie |
 | `POST /auth/logout-all` | Yes | None | `204`, ends every session of the user, and clears the cookie |
 | `POST /auth/deactivate` | Yes | `{"password"}` | `204`, deactivates the account, ends its sessions, and clears the cookie |
 
-An account is returned as `{"id", "email", "created_at"}`. Registering doesn't log you in; call `/auth/login` afterwards.
+An account is returned as `{"id", "email", "verified", "created_at"}`. Registering doesn't log you in, and login is refused with `403` until the email is verified. Registering sends an email whose link points at `GET /auth/verify`; opening it verifies the account, and the user can then call `/auth/login`. Each link works once and expires after `VERIFICATION_TTL`. `POST /auth/verify/resend` sends a fresh link and invalidates the previous one.
 
 Changing the password ends every session, including the current one, so the response carries a fresh session for the caller. Other devices have to log in again. Deactivation asks for the password again, so a stolen session alone can't deactivate an account.
 
@@ -32,9 +34,9 @@ Changing the password ends every session, including the current one, so the resp
 
 | Status | Meaning |
 |---|---|
-| `400` | Invalid email, invalid password, or a malformed body |
+| `400` | Invalid email, invalid password, a malformed body, or an invalid, expired or used verification link |
 | `401` | Missing, invalid or expired session, or wrong credentials |
-| `403` | The account is deactivated (only after the correct password) |
+| `403` | The account is deactivated or its email isn't verified (both only after the correct password) |
 | `404` | The account no longer exists |
 | `405` | Wrong HTTP method for the path |
 | `409` | The email is already registered |

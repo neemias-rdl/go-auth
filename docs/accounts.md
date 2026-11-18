@@ -1,10 +1,12 @@
 # Accounts
 
-`internal/account` manages user accounts on top of the `users` table and `internal/hashing`. There's no email confirmation yet, so an account is active as soon as it's registered.
+`internal/account` manages user accounts on top of the `users` table, `internal/hashing` and `internal/mail`. A new account starts unverified and can't log in until its owner opens the link in the verification email (see [Email verification](#email-verification)).
 
 | Method                                      | Use                                                                                                      |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `Register(ctx, email, password)`            | Creates an active account and stores an argon2id hash of the password.                                   |
+| `Register(ctx, email, password)`            | Creates an unverified account, stores an argon2id hash of the password and sends the verification email. |
+| `VerifyEmail(ctx, token)`                   | Marks the account that owns the token as verified and clears the token.                                  |
+| `ResendVerification(ctx, email)`            | Replaces the account's token and sends a new email. Silent for unknown, verified or deactivated accounts. |
 | `VerifyCredentials(ctx, email, password)`   | Checks a login. On success, create a session with `session.Create`.                                      |
 | `ChangePassword(ctx, userID, current, new)` | Verifies the current password, stores the new hash and revokes every session of the user.                |
 | `Deactivate(ctx, userID)`                   | Sets `deactivated_at` and revokes every session of the user. Deactivating twice keeps the original time. |
@@ -26,11 +28,13 @@ Invalid input is rejected before any hashing or database write.
 | `ErrEmailTaken`         | The email is already registered, ignoring case, including by a deactivated account.                             |
 | `ErrInvalidCredentials` | The email is unknown or malformed, or the password is wrong.                                                    |
 | `ErrDeactivated`        | The password is correct but the account is deactivated, or `ChangePassword` is called on a deactivated account. |
+| `ErrUnverified`         | The password is correct but the email isn't verified yet (`VerifyCredentials`).                                 |
+| `ErrInvalidToken`       | The verification token is malformed, unknown, expired, already used, or belongs to a deactivated account.       |
 | `ErrNotFound`           | No account exists with that ID.                                                                                 |
 
 ## Login and enumeration
 
-`VerifyCredentials` returns the same `ErrInvalidCredentials` for an unknown email and for a wrong password. For an unknown email it still verifies the password against a dummy hash computed at startup, so the response takes about as long and doesn't reveal which emails are registered. `ErrDeactivated` is returned only after the correct password, so it reveals nothing to someone who doesn't know the password.
+`VerifyCredentials` returns the same `ErrInvalidCredentials` for an unknown email and for a wrong password. For an unknown email it still verifies the password against a dummy hash computed at startup, so the response takes about as long and doesn't reveal which emails are registered. `ErrDeactivated` and `ErrUnverified` are returned only after the correct password, so they reveal nothing to someone who doesn't know the password.
 
 When a login succeeds with a hash made with outdated parameters, the password is hashed again with the current ones. If that fails, the login still succeeds.
 
@@ -43,8 +47,23 @@ When a login succeeds with a hash made with outdated parameters, the password is
 
 To keep the user signed in on the current device, call `session.Create` straight after a successful change and send the new token to the client.
 
-"Forgot password" resets aren't supported yet, because they need email delivery.
+"Forgot password" resets aren't supported yet. Email delivery now exists, so they can reuse the verification token pattern.
 
 ## Deactivation
 
 Deactivation is permanent for now; there's no reactivation or deletion. A deactivated account can't log in, can't change its password, and its email stays reserved. Its sessions are revoked in the same transaction, and `GetSessionForAuth` also refuses any session whose user is deactivated, including tokens in the rotation grace period.
+
+## Email verification
+
+`account.New` takes a `Verification` with the token hasher, a `mail.Mailer`, the public base URL and the token lifetime (`VERIFICATION_TTL`, 24 hours by default). It refuses to start if any of them is missing.
+
+1. `Register` creates the user and stores a verification token in one transaction. Only the token's HMAC-SHA256 hash and its expiry are stored on the user's row, like session tokens (see [secrets-hashing.md](secrets-hashing.md)).
+2. After the transaction commits, the raw token is emailed as a link: `{APP_BASE_URL}/auth/verify?token=<token>`.
+3. `VerifyEmail` hashes the token and, in a single `UPDATE`, sets `verified_at` and clears the token, but only if the token matches, hasn't expired, and the account is still unverified and active. Each link therefore works once.
+4. `VerifyCredentials` returns `ErrUnverified` until `verified_at` is set.
+
+Sending is best effort. A failed or slow send (5-second limit) is logged as `verification email failed` and doesn't fail registration; the user can ask for a new email.
+
+`ResendVerification` issues a new token, which replaces the old one, so earlier links stop working, and the expiry starts again. For unknown, verified and deactivated accounts it returns `nil` without sending anything, so the response doesn't reveal account state. It isn't rate limited yet.
+
+Accounts created before migration `0002_email_verification` have no `verified_at`, so they must verify through a resend before they can log in again.

@@ -7,6 +7,7 @@
 | `caddy`        | `caddy:2`               | 80, 443 (TCP and UDP)  | HTTPS, load balancing, health checks, security headers |
 | `app1`, `app2` | built from `Dockerfile` | none                   | The Go server, two identical copies                    |
 | `postgres`     | `postgres:17`           | 5432 (for development) | Users, sessions, migrations                            |
+| `mailpit`      | `axllent/mailpit:v1.21` | 127.0.0.1:8025, 1025   | Local SMTP inbox; only with `--profile mail`           |
 
 ## Running the stack
 
@@ -30,6 +31,27 @@ To ship a new version without downtime, rebuild and restart one instance at a ti
 docker-compose up -d --build --no-deps app1
 docker-compose up -d --no-deps app2
 ```
+
+## Email
+
+The app sends verification emails through SMTP when `SMTP_HOST` is set, and only logs them otherwise (see [development.md](development.md#email)). Compose passes `APP_BASE_URL`, `VERIFICATION_TTL` and the `SMTP_*` variables from `.env` to both instances. `APP_BASE_URL` defaults to `https://localhost` here; set it to the public address users open, such as `https://auth.example.com`, since verification links are built from it.
+
+For production, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM` to your provider's values and keep `SMTP_REQUIRE_TLS=true`. Leaving `SMTP_HOST` empty in production writes every verification link, token included, to the logs.
+
+To catch emails locally, start Mailpit and point the app at it in `.env`:
+
+```bash
+docker-compose --profile mail up -d mailpit
+```
+
+```
+SMTP_HOST=mailpit
+SMTP_PORT=1025
+SMTP_REQUIRE_TLS=false
+SMTP_FROM=Go Auth <no-reply@localhost>
+```
+
+Use `SMTP_HOST=localhost` instead when running the app with `go run`. Open the inbox at http://localhost:8025.
 
 ## The app image
 
