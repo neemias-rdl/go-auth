@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,19 @@ import (
 type fakePinger struct{ err error }
 
 func (p *fakePinger) Ping(context.Context) error { return p.err }
+
+type autoVerifyMailer struct {
+	t        *testing.T
+	accounts **account.Service
+}
+
+func (m autoVerifyMailer) Send(ctx context.Context, _, _, body string) error {
+	_, rest, ok := strings.Cut(body, "token=")
+	if !ok {
+		m.t.Fatal("no token in email")
+	}
+	return (*m.accounts).VerifyEmail(ctx, strings.Fields(rest)[0])
+}
 
 type harness struct {
 	t     *testing.T
@@ -51,7 +65,13 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accounts, err := account.New(st, hasher, now)
+	var accounts *account.Service
+	accounts, err = account.New(st, hasher, account.Verification{
+		Tokens:  tokens,
+		Mailer:  autoVerifyMailer{t: t, accounts: &accounts},
+		BaseURL: &url.URL{Scheme: "http", Host: "localhost"},
+		TTL:     time.Hour,
+	}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

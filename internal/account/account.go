@@ -19,6 +19,8 @@ var (
 	ErrInvalidCredentials = errors.New("account: invalid credentials")
 	ErrDeactivated        = errors.New("account: account is deactivated")
 	ErrNotFound           = errors.New("account: account not found")
+	ErrUnverified         = errors.New("account: email not verified")
+	ErrInvalidToken       = errors.New("account: invalid or expired verification token")
 )
 
 const MaxEmailLen = 254
@@ -29,10 +31,15 @@ type Account struct {
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	DeactivatedAt *time.Time
+	VerifiedAt    *time.Time
 }
 
 func (a Account) Active() bool {
 	return a.DeactivatedAt == nil
+}
+
+func (a Account) Verified() bool {
+	return a.VerifiedAt != nil
 }
 
 func NormalizeEmail(email string) (string, error) {
@@ -61,5 +68,6 @@ func toAccount(u db.User) Account {
 		CreatedAt:     u.CreatedAt,
 		UpdatedAt:     u.UpdatedAt,
 		DeactivatedAt: u.DeactivatedAt,
+		VerifiedAt:    u.VerifiedAt,
 	}
 }

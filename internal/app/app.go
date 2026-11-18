@@ -9,6 +9,7 @@ import (
 
 	"go-auth/internal/account"
 	"go-auth/internal/hashing"
+	"go-auth/internal/mail"
 	"go-auth/internal/session"
 	"go-auth/internal/store"
 	"go-auth/internal/token"
@@ -26,6 +27,10 @@ type App struct {
 
 func New(ctx context.Context, cfg Config) (*App, error) {
 	tokens, err := token.New(cfg.TokenPepper)
+	if err != nil {
+		return nil, err
+	}
+	mailer, err := newMailer(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +53,12 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		st.Close()
 		return nil, err
 	}
-	accounts, err := account.New(st, hasher, nil)
+	accounts, err := account.New(st, hasher, account.Verification{
+		Tokens:  tokens,
+		Mailer:  mailer,
+		BaseURL: cfg.BaseURL,
+		TTL:     cfg.VerificationTTL,
+	}, nil)
 	if err != nil {
 		st.Close()
 		return nil, err
@@ -61,6 +71,14 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		Sessions: sessions,
 		Handler:  middleware.Logging(slog.Default(), cfg.TrustedProxies)(handlers.New(accounts, sessions, st, cfg.Cookie).Routes()),
 	}, nil
+}
+
+func newMailer(cfg Config) (mail.Mailer, error) {
+	if !cfg.SMTPEnabled() {
+		slog.Warn("SMTP_HOST not set: emails will be logged, not sent")
+		return mail.NewLog(slog.Default(), cfg.SMTP.From), nil
+	}
+	return mail.NewSMTP(cfg.SMTP)
 }
 
 func (a *App) Close() {

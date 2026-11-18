@@ -15,7 +15,7 @@ import (
 	"go-auth/internal/store/db"
 )
 
-var ErrNilDependency = errors.New("account: store and hasher are required")
+var ErrNilDependency = errors.New("account: store, hasher and verification dependencies are required")
 
 const uniqueViolation = "23505"
 
@@ -27,12 +27,13 @@ type Store interface {
 type Service struct {
 	store     Store
 	hasher    *hashing.Hasher
+	verify    Verification
 	now       func() time.Time
 	dummyHash string
 }
 
-func New(store Store, hasher *hashing.Hasher, now func() time.Time) (*Service, error) {
-	if store == nil || hasher == nil {
+func New(store Store, hasher *hashing.Hasher, verify Verification, now func() time.Time) (*Service, error) {
+	if store == nil || hasher == nil || !verify.valid() {
 		return nil, ErrNilDependency
 	}
 	if now == nil {
@@ -42,7 +43,7 @@ func New(store Store, hasher *hashing.Hasher, now func() time.Time) (*Service, e
 	if err != nil {
 		return nil, fmt.Errorf("account: dummy hash: %w", err)
 	}
-	return &Service{store: store, hasher: hasher, now: now, dummyHash: dummyHash}, nil
+	return &Service{store: store, hasher: hasher, verify: verify, now: now, dummyHash: dummyHash}, nil
 }
 
 func (s *Service) Register(ctx context.Context, email, password string) (Account, error) {
@@ -60,14 +61,28 @@ func (s *Service) Register(ctx context.Context, email, password string) (Account
 		return Account{}, fmt.Errorf("account: hash password: %w", err)
 	}
 
-	u, err := s.store.CreateUser(ctx, db.CreateUserParams{Email: email, HashedPassword: hashed})
+	var (
+		u        db.User
+		rawToken string
+	)
 
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == uniqueViolation {
-		return Account{}, ErrEmailTaken
-	}
+	err = s.store.WithTx(ctx, func(q db.Querier) error {
+		var err error
+		u, err = q.CreateUser(ctx, db.CreateUserParams{Email: email, HashedPassword: hashed})
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == uniqueViolation {
+			return ErrEmailTaken
+		}
+		if err != nil {
+			return fmt.Errorf("account: create: %w", err)
+		}
+		rawToken, err = s.issueVerificationToken(ctx, q, u.ID)
+		return err
+	})
 	if err != nil {
-		return Account{}, fmt.Errorf("account: create: %w", err)
+		return Account{}, err
 	}
+
+	s.sendVerification(ctx, u.Email, rawToken)
 	return toAccount(u), nil
 }
 
@@ -101,6 +116,9 @@ func (s *Service) VerifyCredentials(ctx context.Context, email, password string)
 	}
 	if u.DeactivatedAt != nil {
 		return Account{}, ErrDeactivated
+	}
+	if u.VerifiedAt == nil {
+		return Account{}, ErrUnverified
 	}
 
 	if needsRehash {
