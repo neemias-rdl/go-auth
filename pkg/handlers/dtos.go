@@ -27,9 +27,18 @@ type deactivateRequest struct {
 	Password string `json:"password"`
 }
 
+type resendVerificationRequest struct {
+	Email string `json:"email"`
+}
+
+type verifyResponse struct {
+	Verified bool `json:"verified"`
+}
+
 type accountResponse struct {
 	ID        uuid.UUID `json:"id"`
 	Email     string    `json:"email"`
+	Verified  bool      `json:"verified"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -43,5 +52,5 @@ type healthResponse struct {
 }
 
 func toAccountResponse(a account.Account) accountResponse {
-	return accountResponse{ID: a.ID, Email: a.Email, CreatedAt: a.CreatedAt}
+	return accountResponse{ID: a.ID, Email: a.Email, Verified: a.Verified(), CreatedAt: a.CreatedAt}
 }
