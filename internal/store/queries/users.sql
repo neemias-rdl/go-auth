@@ -26,3 +26,23 @@ WHERE id = @id
 -- name: DeleteUser :exec
 DELETE FROM users
 WHERE id = $1;
+
+-- name: SetVerificationToken :execrows
+UPDATE users
+SET verification_token_hash = @token_hash,
+    verification_expires_at = sqlc.arg(expires_at)::timestamptz,
+    updated_at = @now
+WHERE id = @id
+  AND verified_at IS NULL
+  AND deactivated_at IS NULL;
+
+-- name: VerifyUserByTokenHash :execrows
+UPDATE users
+SET verified_at = sqlc.arg(now)::timestamptz,
+    verification_token_hash = NULL,
+    verification_expires_at = NULL,
+    updated_at = sqlc.arg(now)::timestamptz
+WHERE verification_token_hash = @token_hash
+  AND verification_expires_at > sqlc.arg(now)::timestamptz
+  AND verified_at IS NULL
+  AND deactivated_at IS NULL;

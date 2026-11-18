@@ -15,7 +15,7 @@ import (
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, hashed_password)
 VALUES ($1, $2)
-RETURNING id, email, hashed_password, created_at, updated_at, deactivated_at
+RETURNING id, email, hashed_password, created_at, updated_at, deactivated_at, verified_at, verification_token_hash, verification_expires_at
 `
 
 type CreateUserParams struct {
@@ -33,6 +33,9 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeactivatedAt,
+		&i.VerifiedAt,
+		&i.VerificationTokenHash,
+		&i.VerificationExpiresAt,
 	)
 	return i, err
 }
@@ -68,7 +71,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, hashed_password, created_at, updated_at, deactivated_at FROM users
+SELECT id, email, hashed_password, created_at, updated_at, deactivated_at, verified_at, verification_token_hash, verification_expires_at FROM users
 WHERE lower(email) = lower($1)
 `
 
@@ -82,12 +85,15 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeactivatedAt,
+		&i.VerifiedAt,
+		&i.VerificationTokenHash,
+		&i.VerificationExpiresAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, hashed_password, created_at, updated_at, deactivated_at FROM users
+SELECT id, email, hashed_password, created_at, updated_at, deactivated_at, verified_at, verification_token_hash, verification_expires_at FROM users
 WHERE id = $1
 `
 
@@ -101,8 +107,41 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeactivatedAt,
+		&i.VerifiedAt,
+		&i.VerificationTokenHash,
+		&i.VerificationExpiresAt,
 	)
 	return i, err
+}
+
+const setVerificationToken = `-- name: SetVerificationToken :execrows
+UPDATE users
+SET verification_token_hash = $1,
+    verification_expires_at = $2::timestamptz,
+    updated_at = $3
+WHERE id = $4
+  AND verified_at IS NULL
+  AND deactivated_at IS NULL
+`
+
+type SetVerificationTokenParams struct {
+	TokenHash []byte    `json:"token_hash"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Now       time.Time `json:"now"`
+	ID        uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetVerificationToken(ctx context.Context, arg SetVerificationTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setVerificationToken,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.Now,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateUserPassword = `-- name: UpdateUserPassword :execrows
@@ -120,6 +159,31 @@ type UpdateUserPasswordParams struct {
 
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateUserPassword, arg.HashedPassword, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const verifyUserByTokenHash = `-- name: VerifyUserByTokenHash :execrows
+UPDATE users
+SET verified_at = $1::timestamptz,
+    verification_token_hash = NULL,
+    verification_expires_at = NULL,
+    updated_at = $1::timestamptz
+WHERE verification_token_hash = $2
+  AND verification_expires_at > $1::timestamptz
+  AND verified_at IS NULL
+  AND deactivated_at IS NULL
+`
+
+type VerifyUserByTokenHashParams struct {
+	Now       time.Time `json:"now"`
+	TokenHash []byte    `json:"token_hash"`
+}
+
+func (q *Queries) VerifyUserByTokenHash(ctx context.Context, arg VerifyUserByTokenHashParams) (int64, error) {
+	result, err := q.db.Exec(ctx, verifyUserByTokenHash, arg.Now, arg.TokenHash)
 	if err != nil {
 		return 0, err
 	}

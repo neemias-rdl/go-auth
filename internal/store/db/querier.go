@@ -33,9 +33,11 @@ type Querier interface {
 	RevokeSessionChain(ctx context.Context, arg RevokeSessionChainParams) (int64, error)
 	RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error)
 	RotateSession(ctx context.Context, arg RotateSessionParams) (Session, error)
+	SetVerificationToken(ctx context.Context, arg SetVerificationTokenParams) (int64, error)
 	TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error)
 	UserHasPermission(ctx context.Context, arg UserHasPermissionParams) (bool, error)
+	VerifyUserByTokenHash(ctx context.Context, arg VerifyUserByTokenHashParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)
