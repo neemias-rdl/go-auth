@@ -2,6 +2,10 @@
 
 Go authentication middleware and client.
 
+## Architecture overview
+
+![Architecture diagram](docs/assets/go-auth-arch-diagram.png)
+
 ## Structure
 
 ```

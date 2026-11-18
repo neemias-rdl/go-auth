@@ -67,7 +67,6 @@ func (a *App) Close() {
 	a.store.Close()
 }
 
-// Run serves until ctx is cancelled, then drains in-flight requests.
 func (a *App) Run(ctx context.Context) error {
 	srv := &http.Server{
 		Addr:              a.cfg.Addr,
