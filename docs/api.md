@@ -43,6 +43,12 @@ Changing the password ends every session, including the current one, so the resp
 | `415` | The body isn't `application/json` |
 | `500` | An unexpected server error |
 
+## Cross-origin requests
+
+Browser clients on another origin must be listed in `CORS_ALLOWED_ORIGINS` (see [development.md](development.md#run)). For a listed origin, responses carry `Access-Control-Allow-Origin: <origin>` and `Access-Control-Allow-Credentials: true`, so `fetch(..., {credentials: "include"})` sends and receives the session cookie, and `Access-Control-Expose-Headers: X-Session-Token` lets scripts read rotated tokens. Preflight `OPTIONS` requests get `204` with `GET, POST` methods, `Content-Type, Authorization` headers and a 10-minute `Max-Age`; preflights from other origins get `403`. Other requests from unlisted origins still run but get no CORS headers, so the browser hides the response.
+
+The cookie is `SameSite=Lax`, so cross-origin cookie auth only works between origins on the same site, such as `app.example.com` and `auth.example.com`. A client on a different site must use the bearer header.
+
 ## Session transport
 
 Authenticated endpoints accept the session token in either of two ways:

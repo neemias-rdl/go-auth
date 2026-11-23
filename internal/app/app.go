@@ -64,12 +64,16 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		return nil, err
 	}
 
+	var handler http.Handler = handlers.New(accounts, sessions, st, cfg.Cookie).Routes()
+	handler = middleware.CORS(cfg.CORSAllowedOrigins)(handler)
+	handler = middleware.Logging(slog.Default(), cfg.TrustedProxies)(handler)
+
 	return &App{
 		cfg:      cfg,
 		store:    st,
 		Accounts: accounts,
 		Sessions: sessions,
-		Handler:  middleware.Logging(slog.Default(), cfg.TrustedProxies)(handlers.New(accounts, sessions, st, cfg.Cookie).Routes()),
+		Handler:  handler,
 	}, nil
 }
 
