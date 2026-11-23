@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	netmail "net/mail"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,6 +31,9 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 	if cfg.BaseURL.String() != "http://localhost:8080" || cfg.VerificationTTL != 24*time.Hour {
 		t.Fatalf("base url = %v, ttl = %v", cfg.BaseURL, cfg.VerificationTTL)
+	}
+	if cfg.CORSAllowedOrigins != nil {
+		t.Fatalf("cors origins = %v, want none", cfg.CORSAllowedOrigins)
 	}
 	if cfg.SMTPEnabled() || cfg.SMTP.Port != "587" || !cfg.SMTP.RequireTLS {
 		t.Fatalf("smtp defaults = %+v", cfg.SMTP)
@@ -74,6 +78,20 @@ func TestLoadConfigOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadConfigCORSOrigins(t *testing.T) {
+	cfg, err := LoadConfig(env(map[string]string{
+		"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper,
+		"CORS_ALLOWED_ORIGINS": " https://App.Example.com/ , http://localhost:5173,,https://app.example.com",
+	}))
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	want := []string{"https://app.example.com", "http://localhost:5173"}
+	if !slices.Equal(cfg.CORSAllowedOrigins, want) {
+		t.Fatalf("cors origins = %v, want %v", cfg.CORSAllowedOrigins, want)
+	}
+}
+
 func TestLoadConfigErrors(t *testing.T) {
 	tests := []struct {
 		name string
@@ -87,6 +105,13 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"bad cookie flag", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "COOKIE_SECURE": "maybe"}, ErrInvalidCookieFlag},
 		{"relative base url", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "APP_BASE_URL": "/auth"}, ErrInvalidBaseURL},
 		{"non-http base url", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "APP_BASE_URL": "ftp://x"}, ErrInvalidBaseURL},
+		{"cors wildcard", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "CORS_ALLOWED_ORIGINS": "*"}, ErrInvalidCORSOrigins},
+		{"cors wildcard host", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "CORS_ALLOWED_ORIGINS": "https://*"}, ErrInvalidCORSOrigins},
+		{"cors origin with path", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "CORS_ALLOWED_ORIGINS": "https://app.example.com/app"}, ErrInvalidCORSOrigins},
+		{"cors origin with query", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "CORS_ALLOWED_ORIGINS": "https://app.example.com?a=1"}, ErrInvalidCORSOrigins},
+		{"cors origin with credentials", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "CORS_ALLOWED_ORIGINS": "https://u:p@app.example.com"}, ErrInvalidCORSOrigins},
+		{"cors non-http origin", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "CORS_ALLOWED_ORIGINS": "ftp://app.example.com"}, ErrInvalidCORSOrigins},
+		{"cors bare host", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "CORS_ALLOWED_ORIGINS": "app.example.com"}, ErrInvalidCORSOrigins},
 		{"base url with query", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "APP_BASE_URL": "https://x?a=1"}, ErrInvalidBaseURL},
 		{"bad verification ttl", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "VERIFICATION_TTL": "-1h"}, ErrInvalidVerifyTTL},
 		{"smtp host without from", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_HOST": "smtp.example.com"}, ErrMissingSMTPFrom},

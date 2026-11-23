@@ -7,6 +7,7 @@ import (
 	netmail "net/mail"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,21 +30,23 @@ var (
 	ErrInvalidSMTPPort    = errors.New("app: SMTP_PORT must be a port number")
 	ErrInvalidSMTPTLSFlag = errors.New("app: SMTP_REQUIRE_TLS must be a boolean")
 	ErrInvalidVerifyTTL   = errors.New("app: VERIFICATION_TTL must be a positive duration")
+	ErrInvalidCORSOrigins = errors.New("app: CORS_ALLOWED_ORIGINS must be comma-separated http(s) origins without path, query, fragment or credentials")
 )
 
 type Config struct {
-	DatabaseURL     string
-	TokenPepper     []byte
-	Addr            string
-	Cookie          middleware.CookieConfig
-	TrustedProxies  []netip.Prefix
-	Session         session.Config
-	Hashing         hashing.Params
-	CleanupInterval time.Duration
-	ShutdownTimeout time.Duration
-	BaseURL         *url.URL
-	SMTP            mail.SMTPConfig
-	VerificationTTL time.Duration
+	DatabaseURL        string
+	TokenPepper        []byte
+	Addr               string
+	Cookie             middleware.CookieConfig
+	TrustedProxies     []netip.Prefix
+	Session            session.Config
+	Hashing            hashing.Params
+	CleanupInterval    time.Duration
+	ShutdownTimeout    time.Duration
+	BaseURL            *url.URL
+	SMTP               mail.SMTPConfig
+	VerificationTTL    time.Duration
+	CORSAllowedOrigins []string
 }
 
 func (c Config) SMTPEnabled() bool {
@@ -118,6 +121,12 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 
+	origins, err := parseCORSOrigins(getenv("CORS_ALLOWED_ORIGINS"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.CORSAllowedOrigins = origins
+
 	return cfg, nil
 }
 
@@ -128,6 +137,43 @@ func parseBaseURL(v string) (*url.URL, error) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidBaseURL, v)
 	}
 	return u, nil
+}
+
+func parseCORSOrigins(v string) ([]string, error) {
+	var origins []string
+
+	for raw := range strings.SplitSeq(v, ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		origin, err := parseOrigin(raw)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(origins, origin) {
+			origins = append(origins, origin)
+		}
+	}
+	return origins, nil
+}
+
+func parseOrigin(raw string) (string, error) {
+	trimmed := strings.TrimSuffix(raw, "/")
+	u, err := url.Parse(trimmed)
+
+	if err != nil {
+		return "", fmt.Errorf("%w: %q", ErrInvalidCORSOrigins, raw)
+	}
+
+	origin := u.Scheme + "://" + u.Host
+	validScheme := u.Scheme == "http" || u.Scheme == "https"
+	validHost := u.Host != "" && u.Hostname() != "*"
+	if !validScheme || !validHost || !strings.EqualFold(origin, trimmed) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidCORSOrigins, raw)
+	}
+
+	return strings.ToLower(origin), nil
 }
 
 func loadSMTP(smtp *mail.SMTPConfig, getenv func(string) string) error {
