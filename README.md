@@ -11,7 +11,7 @@ Go authentication middleware and client.
 ```
 Caddyfile             # HTTPS and load balancing in front of the app
 Dockerfile            # App image (distroless, non-root)
-docker-compose.yml    # Caddy, two app instances, Postgres and optional Mailpit
+docker-compose.yml    # Caddy, the web client, two app instances, Postgres and optional Mailpit
 cmd/
   go-auth/main.go     # Entry point: loads config, builds the app, runs it
 pkg/                  # Public, importable packages

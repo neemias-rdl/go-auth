@@ -1,10 +1,11 @@
 # Deployment
 
-`docker-compose.yml` runs the whole stack: Caddy in front, two app instances, and Postgres.
+`docker-compose.yml` runs the whole stack: Caddy in front, the web client, two app instances, and Postgres. The client is built from `../go-auth-client`, so clone that repository next to this one.
 
 | Service        | Image                   | Published ports        | Role                                                   |
 | -------------- | ----------------------- | ---------------------- | ------------------------------------------------------ |
 | `caddy`        | `caddy:2`               | 80, 443 (TCP and UDP)  | HTTPS, load balancing, health checks, security headers |
+| `web`          | built from `../go-auth-client` | none            | HTML pages; the only caller of the API                 |
 | `app1`, `app2` | built from `Dockerfile` | none                   | The Go server, two identical copies                    |
 | `postgres`     | `postgres:17`           | 5432 (for development) | Users, sessions, migrations                            |
 | `mailpit`      | `axllent/mailpit:v1.21` | 127.0.0.1:8025, 1025   | Local SMTP inbox; only with `--profile mail`           |
@@ -20,10 +21,12 @@ docker-compose up -d --build --wait
 The app instances apply migrations on startup.
 
 ```bash
-curl --cacert caddy-root.crt https://localhost/healthz
+docker-compose ps
 ```
 
-(`caddy-root.crt` is explained below.) Follow the app logs with `docker-compose logs -f app1 app2`, and Caddy's JSON access log with `docker-compose logs -f caddy`.
+Open `https://localhost` for the web client. The API isn't public, so its endpoints, such as `/auth/me`, aren't available there. To call the API with curl, run the app with `go run` (see [development.md](development.md#run)).
+
+Follow the app logs with `docker-compose logs -f app1 app2`, and Caddy's JSON access log with `docker-compose logs -f caddy`.
 
 To ship a new version without downtime, rebuild and restart one instance at a time. Caddy routes around the one that's restarting:
 
@@ -59,7 +62,7 @@ Use `SMTP_HOST=localhost` instead when running the app with `go run`. Open the i
 
 ## Load balancing
 
-`Caddyfile` sends requests round robin to `app1:8080` and `app2:8080`. Inside the Compose network, service names resolve to the containers' addresses.
+`Caddyfile` defines two sites. The public one, `https://localhost`, sends everything to `web:3000`. The internal one, `http://caddy:8081`, sends requests round robin to `app1:8080` and `app2:8080`, and `web` uses it to call the API. Inside the Compose network, service names resolve to the containers' addresses.
 
 - **Active health checks:** every 5 seconds Caddy calls `GET /healthz` on each instance. One that doesn't answer `200` within 2 seconds gets no traffic until it passes again. `/healthz` pings Postgres, so an instance that lost its database is removed too.
 - **Passive health checks:** after 3 responses of `502`, `503` or `504` within 30 seconds, an instance is taken out for 30 seconds.
@@ -67,9 +70,9 @@ Use `SMTP_HOST=localhost` instead when running the app with `go run`. Open the i
 
 No sticky sessions are needed. The app keeps no state in memory: sessions and users live in Postgres, so a cookie issued by `app1` works on `app2`. Every instance runs the hourly session cleanup; the delete is idempotent, so overlapping runs are harmless.
 
-Caddy also limits request bodies to 64 KB, adds `Strict-Transport-Security`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and removes the `Server` and `Via` headers.
+Both sites limit request bodies to 64 KB. The public one also adds `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and removes the `Server` and `Via` headers. It adds `Strict-Transport-Security` for real domains only: on `localhost`, that header would make some browsers force HTTPS on every other local project too.
 
-Other containers on the network, such as go-auth-client, call the same load balancer at `http://caddy:8081`. That port is plain HTTP and isn't published, so nothing outside the network can reach it. It trusts `X-Forwarded-For` from the subnet, so the client address that a container passes on is kept.
+Port 8081 is plain HTTP and must never be published: nothing outside the network should reach the API. It trusts `X-Forwarded-For` from the subnet, so the client address that a container passes on is kept.
 
 After editing `Caddyfile`, run `docker-compose restart caddy`. `caddy reload` doesn't work here: Docker mounts the single file by inode, and editors replace the file on save, so the container would keep reading the old copy.
 
@@ -96,7 +99,7 @@ For a quick check, `curl -k` skips verification entirely; never use it against a
 
 ## Client IP behind the proxy
 
-Every connection the app sees comes from Caddy, so the request's own address is always Caddy's. Proxies report the original client in `X-Forwarded-For`, each one appending the address it received the request from:
+Requests pass through Caddy, `web` and Caddy again. Every connection the app sees comes from Caddy, so the request's own address is always Caddy's. Proxies report the original client in `X-Forwarded-For`, each one appending the address it received the request from:
 
 ```
 X-Forwarded-For: <client>, <proxy1>, <proxy2>
@@ -109,6 +112,6 @@ A client can also send that header itself with any value. `middleware.ClientIP` 
 
 So if a client sends `X-Forwarded-For: 6.6.6.6` and connects from `198.51.100.9`, the app receives `6.6.6.6, 198.51.100.9` from Caddy, reads `198.51.100.9` first, and never reaches the fake entry. Caddy itself also replaces an `X-Forwarded-For` sent by an untrusted client by default. The result is logged as `client_ip`.
 
-`docker-compose.yml` fixes the network's subnet to `172.30.0.0/24` and sets `TRUSTED_PROXIES` to the same range, so the two always match. Without the fixed subnet, Docker picks a different range per machine. The whole subnet is trusted, not only Caddy, but nothing else on it sends HTTP requests to the app. To trust only Caddy, give it a fixed `ipv4_address` and use that single IP. If the range clashes with a network on the server, change both values together.
+`docker-compose.yml` fixes the network's subnet to `172.30.0.0/24` and sets `TRUSTED_PROXIES` to the same range, so the two always match. Without the fixed subnet, Docker picks a different range per machine. The whole subnet is trusted because both Caddy and `web` add entries to the list. If the range clashes with a network on the server, change both values together.
 
 On macOS with colima, `client_ip` shows `172.30.0.1`, the network gateway, because colima's port forwarding hides the real address. On a Linux server with published ports, Caddy sees the real client.

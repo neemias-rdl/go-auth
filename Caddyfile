@@ -5,10 +5,38 @@
 	}
 }
 
-(api) {
+(common) {
 	request_body {
 		max_size 64KB
 	}
+
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$SITE_ADDRESS:localhost} {
+	import common
+
+	@domain not host localhost
+	header @domain Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+		-Via
+	}
+
+	reverse_proxy web:3000 {
+		lb_try_duration 5s
+		lb_try_interval 250ms
+	}
+}
+
+http://caddy:8081 {
+	import common
 
 	reverse_proxy app1:8080 app2:8080 {
 		lb_policy round_robin
@@ -24,25 +52,4 @@
 		max_fails 3
 		unhealthy_status 502 503 504
 	}
-
-	log {
-		output stdout
-		format json
-	}
-}
-
-{$SITE_ADDRESS:localhost} {
-	import api
-
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		-Server
-		-Via
-	}
-}
-
-http://caddy:8081 {
-	import api
 }

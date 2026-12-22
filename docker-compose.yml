@@ -58,6 +58,17 @@ services:
 
   app2: *app
 
+  web:
+    build: ../go-auth-client
+    image: go-auth-client:latest
+    restart: unless-stopped
+    environment:
+      ADDR: :3000
+      AUTH_API_URL: http://caddy:8081
+      COOKIE_SECURE: "true"
+    networks:
+      - backend
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -74,6 +85,7 @@ services:
     depends_on:
       - app1
       - app2
+      - web
     networks:
       - backend
 
