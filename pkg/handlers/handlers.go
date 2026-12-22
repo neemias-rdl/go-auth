@@ -60,6 +60,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.Handle("GET /admin/permissions", admin(h.listPermissions))
 	mux.Handle("POST /admin/permissions", admin(h.createPermission))
 	mux.Handle("DELETE /admin/permissions/{key}", admin(h.deletePermission))
+	mux.Handle("GET /admin/users", admin(h.listUsers))
 	mux.Handle("GET /admin/users/{id}/permissions", admin(h.listUserPermissions))
 	mux.Handle("PUT /admin/users/{id}/permissions/{key}", admin(h.grantPermission))
 	mux.Handle("DELETE /admin/users/{id}/permissions/{key}", admin(h.revokePermission))
@@ -254,6 +255,10 @@ func writeAccountError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusForbidden, "email not verified")
 	case errors.Is(err, account.ErrInvalidToken):
 		writeError(w, http.StatusBadRequest, "invalid or expired verification link")
+	case errors.Is(err, account.ErrInvalidQuery):
+		writeError(w, http.StatusBadRequest, "invalid search query")
+	case errors.Is(err, account.ErrInvalidCursor):
+		writeError(w, http.StatusBadRequest, "invalid page cursor")
 	case errors.Is(err, account.ErrNotFound):
 		writeError(w, http.StatusNotFound, "account not found")
 	default:

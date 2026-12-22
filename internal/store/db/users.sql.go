@@ -114,6 +114,92 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	return i, err
 }
 
+const listUsers = `-- name: ListUsers :many
+SELECT id, email, hashed_password, created_at, updated_at, deactivated_at, verified_at, verification_token_hash, verification_expires_at FROM users
+WHERE lower(email) > lower($1::text)
+ORDER BY lower(email)
+LIMIT $2
+`
+
+type ListUsersParams struct {
+	AfterEmail string `json:"after_email"`
+	MaxRows    int32  `json:"max_rows"`
+}
+
+func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error) {
+	rows, err := q.db.Query(ctx, listUsers, arg.AfterEmail, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.HashedPassword,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeactivatedAt,
+			&i.VerifiedAt,
+			&i.VerificationTokenHash,
+			&i.VerificationExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchUsers = `-- name: SearchUsers :many
+SELECT id, email, hashed_password, created_at, updated_at, deactivated_at, verified_at, verification_token_hash, verification_expires_at FROM users
+WHERE strpos(lower(email), lower($1::text)) > 0
+  AND lower(email) > lower($2::text)
+ORDER BY lower(email)
+LIMIT $3
+`
+
+type SearchUsersParams struct {
+	Query      string `json:"query"`
+	AfterEmail string `json:"after_email"`
+	MaxRows    int32  `json:"max_rows"`
+}
+
+func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]User, error) {
+	rows, err := q.db.Query(ctx, searchUsers, arg.Query, arg.AfterEmail, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.HashedPassword,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeactivatedAt,
+			&i.VerifiedAt,
+			&i.VerificationTokenHash,
+			&i.VerificationExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setVerificationToken = `-- name: SetVerificationToken :execrows
 UPDATE users
 SET verification_token_hash = $1,

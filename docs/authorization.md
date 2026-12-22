@@ -12,7 +12,7 @@ Built-in keys are created on every startup and cannot be deleted:
 
 | Key | Grants |
 |---|---|
-| `permissions.manage` | All `/admin` endpoints: creating and deleting permissions, granting and revoking them |
+| `permissions.manage` | All `/admin` endpoints: listing and searching users, creating and deleting permissions, granting and revoking them |
 
 ## Protecting a route
 

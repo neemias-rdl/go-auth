@@ -27,12 +27,14 @@ type Querier interface {
 	GrantPermission(ctx context.Context, arg GrantPermissionParams) error
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	ListUserPermissionKeys(ctx context.Context, userID uuid.UUID) ([]string, error)
+	ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error)
 	MarkReplaced(ctx context.Context, arg MarkReplacedParams) (int64, error)
 	RevokePermission(ctx context.Context, arg RevokePermissionParams) error
 	// Walks replaced_by both ways; clearing it ends any grace period.
 	RevokeSessionChain(ctx context.Context, arg RevokeSessionChainParams) (int64, error)
 	RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error)
 	RotateSession(ctx context.Context, arg RotateSessionParams) (Session, error)
+	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]User, error)
 	SetVerificationToken(ctx context.Context, arg SetVerificationTokenParams) (int64, error)
 	TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (int64, error)

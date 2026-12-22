@@ -3,6 +3,7 @@ package storetest
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -45,6 +46,28 @@ func (f *Store) GetUserByEmail(_ context.Context, email string) (db.User, error)
 		}
 	}
 	return db.User{}, pgx.ErrNoRows
+}
+
+func (f *Store) ListUsers(_ context.Context, arg db.ListUsersParams) ([]db.User, error) {
+	return f.usersPage("", arg.AfterEmail, arg.MaxRows), nil
+}
+
+func (f *Store) SearchUsers(_ context.Context, arg db.SearchUsersParams) ([]db.User, error) {
+	return f.usersPage(arg.Query, arg.AfterEmail, arg.MaxRows), nil
+}
+
+func (f *Store) usersPage(query, after string, maxRows int32) []db.User {
+	query, after = strings.ToLower(query), strings.ToLower(after)
+	out := []db.User{}
+	for _, u := range f.Users {
+		if email := strings.ToLower(u.Email); email > after && strings.Contains(email, query) {
+			out = append(out, *u)
+		}
+	}
+	slices.SortFunc(out, func(a, b db.User) int {
+		return strings.Compare(strings.ToLower(a.Email), strings.ToLower(b.Email))
+	})
+	return out[:min(len(out), int(maxRows))]
 }
 
 func (f *Store) UpdateUserPassword(_ context.Context, arg db.UpdateUserPasswordParams) (int64, error) {

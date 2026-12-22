@@ -1,6 +1,6 @@
 # HTTP API
 
-`pkg/handlers` exposes the account and session services under `/auth`, and permission management under `/admin`. Request bodies are JSON: send `Content-Type: application/json`, keep the body under 16 KB, and send only the documented fields. Anything else returns `415` or `400`.
+`pkg/handlers` exposes the account and session services under `/auth`, and user listing and permission management under `/admin`. Request bodies are JSON: send `Content-Type: application/json`, keep the body under 16 KB, and send only the documented fields. Anything else returns `415` or `400`.
 
 Every JSON response uses the same envelope: successful responses put their payload in `data`, and errors put a message in `error`.
 
@@ -39,9 +39,12 @@ These need a session whose user holds `permissions.manage` (see [authorization.m
 | `GET /admin/permissions` | None | `200`, with `{"permissions": [keys]}` in `data` |
 | `POST /admin/permissions` | `{"key"}` | `201`, with `{"key"}` in `data` |
 | `DELETE /admin/permissions/{key}` | None | `204`, and removes every grant of it. Built-in keys return `409` |
+| `GET /admin/users?q=…&limit=…&after=…` | None | `200`, with `{"users": [users], "next"}` in `data` |
 | `GET /admin/users/{id}/permissions` | None | `200`, with `{"permissions": [keys]}` in `data` |
 | `PUT /admin/users/{id}/permissions/{key}` | None | `204`. Granting a held permission is a no-op |
 | `DELETE /admin/users/{id}/permissions/{key}` | None | `204`. Revoking a permission the user doesn't hold is a no-op |
+
+`GET /admin/users` returns users ordered by email, including unverified and deactivated ones, each as an account plus `deactivated_at` (`null` when active). All parameters are optional: `q` keeps only emails containing it, ignoring case; `limit` defaults to 50 and is capped at 100. To get the next page, repeat the request with `after` set to `next` (URL-encoded), which is empty on the last page. A blank `q`, or a `limit` that isn't a positive integer, returns `400`.
 
 An unknown user or permission returns `404`, a malformed user ID or key `400`, and creating an existing key `409`.
 
@@ -49,7 +52,7 @@ An unknown user or permission returns `404`, a malformed user ID or key `400`, a
 
 | Status | Meaning |
 |---|---|
-| `400` | Invalid email, invalid password, a malformed body, or an invalid, expired or used verification link |
+| `400` | Invalid email, invalid password, a malformed body, invalid query parameters, or an invalid, expired or used verification link |
 | `401` | Missing, invalid or expired session, or wrong credentials |
 | `403` | The account is deactivated or its email isn't verified (both only after the correct password), or the user lacks a required permission |
 | `404` | The account, user or permission doesn't exist |

@@ -46,3 +46,16 @@ WHERE verification_token_hash = @token_hash
   AND verification_expires_at > sqlc.arg(now)::timestamptz
   AND verified_at IS NULL
   AND deactivated_at IS NULL;
+
+-- name: ListUsers :many
+SELECT * FROM users
+WHERE lower(email) > lower(sqlc.arg(after_email)::text)
+ORDER BY lower(email)
+LIMIT sqlc.arg(max_rows);
+
+-- name: SearchUsers :many
+SELECT * FROM users
+WHERE strpos(lower(email), lower(sqlc.arg(query)::text)) > 0
+  AND lower(email) > lower(sqlc.arg(after_email)::text)
+ORDER BY lower(email)
+LIMIT sqlc.arg(max_rows);

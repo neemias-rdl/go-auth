@@ -11,6 +11,8 @@
 | `ChangePassword(ctx, userID, current, new)` | Verifies the current password, stores the new hash and revokes every session of the user.                |
 | `Deactivate(ctx, userID)`                   | Sets `deactivated_at` and revokes every session of the user. Deactivating twice keeps the original time. |
 | `Get(ctx, userID)`                          | Returns the account.                                                                                     |
+| `List(ctx, params)`                         | Returns a page of all accounts. See [Listing and searching](#listing-and-searching).                     |
+| `Search(ctx, query, params)`                | Returns a page of the accounts whose email contains `query`.                                             |
 
 ## Validation
 
@@ -31,6 +33,16 @@ Invalid input is rejected before any hashing or database write.
 | `ErrUnverified`         | The password is correct but the email isn't verified yet (`VerifyCredentials`).                                 |
 | `ErrInvalidToken`       | The verification token is malformed, unknown, expired, already used, or belongs to a deactivated account.       |
 | `ErrNotFound`           | No account exists with that ID.                                                                                 |
+| `ErrInvalidQuery`       | The search query is blank or contains invalid text (`Search`).                                                  |
+| `ErrInvalidCursor`      | `PageParams.After` contains invalid text (`List`, `Search`).                                                    |
+
+## Listing and searching
+
+`List` and `Search` return accounts ordered by email, including unverified and deactivated ones. `Search` ignores case and matches the query literally anywhere in the email, so `%` and `_` aren't wildcards. It scans the table, since no index covers substring matches.
+
+Paging uses the shared types in `internal/pageable`: `PageParams` and the generic `Page[T]`, here `Page[Account]`. `PageParams.Limit` defaults to 50 and is capped at 100. To get the next page, pass the returned `Next` as `PageParams.After`; `Next` is empty on the last page. `After` is an email rather than an offset, so accounts created or removed between calls don't make other accounts repeat or go missing.
+
+Neither method checks permissions, so callers must authorize access themselves. Over HTTP they are available only to admins, through `GET /admin/users` (see [api.md](api.md#admin-endpoints)).
 
 ## Login and enumeration
 

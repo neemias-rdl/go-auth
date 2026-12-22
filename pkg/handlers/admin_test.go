@@ -49,6 +49,8 @@ func TestAdminRoutesRequirePermission(t *testing.T) {
 		{"GET", "/admin/permissions", nil},
 		{"POST", "/admin/permissions", map[string]string{"key": "users.read"}},
 		{"DELETE", "/admin/permissions/users.read", nil},
+		{"GET", "/admin/users", nil},
+		{"GET", "/admin/users?q=user", nil},
 		{"GET", "/admin/users/" + id + "/permissions", nil},
 		{"PUT", "/admin/users/" + id + "/permissions/permissions.manage", nil},
 		{"DELETE", "/admin/users/" + id + "/permissions/permissions.manage", nil},
@@ -106,6 +108,48 @@ func TestAdminManagesPermissions(t *testing.T) {
 	h.expect(admin, "PUT", "/admin/users/"+uuid.NewString()+"/permissions/"+authz.PermManage, nil, http.StatusNotFound)
 	h.expect(admin, "GET", "/admin/users/"+uuid.NewString()+"/permissions", nil, http.StatusNotFound)
 	h.expect(admin, "GET", "/admin/users/not-a-uuid/permissions", nil, http.StatusBadRequest)
+}
+
+func TestAdminListsUsers(t *testing.T) {
+	h := newHarness(t)
+	admin, _ := h.admin("admin@example.com")
+	h.signup(h.client(), "bob@example.com", "secret")
+	carol := h.client()
+	h.signup(carol, "carol@other.com", "secret")
+	h.expect(carol, "POST", "/auth/login", creds("carol@other.com", "secret"), http.StatusOK)
+	h.expect(carol, "POST", "/auth/deactivate", map[string]string{"password": "secret"}, http.StatusNoContent)
+
+	check := func(query, next string, emails ...string) []any {
+		t.Helper()
+		data := h.expect(admin, "GET", "/admin/users"+query, nil, http.StatusOK)
+		users, ok := data["users"].([]any)
+		if !ok || len(users) != len(emails) || data["next"] != next {
+			t.Fatalf("%q: got %v, want %v, next %q", query, data, emails, next)
+		}
+		for i, u := range users {
+			if got := u.(map[string]any)["email"]; got != emails[i] {
+				t.Fatalf("%q: user %d = %v, want %s", query, i, got, emails[i])
+			}
+		}
+		return users
+	}
+
+	users := check("", "", "admin@example.com", "bob@example.com", "carol@other.com")
+	if bob := users[1].(map[string]any); bob["deactivated_at"] != nil || len(bob) != 5 {
+		t.Fatalf("bob = %v", bob)
+	}
+	if carol := users[2].(map[string]any); carol["deactivated_at"] == nil {
+		t.Fatalf("carol = %v", carol)
+	}
+	check("?limit=2", "bob@example.com", "admin@example.com", "bob@example.com")
+	check("?limit=2&after=bob@example.com", "", "carol@other.com")
+	check("?q=EXAMPLE&limit=1", "admin@example.com", "admin@example.com")
+	check("?q=EXAMPLE&limit=1&after=admin@example.com", "", "bob@example.com")
+	check("?q=nobody", "")
+
+	for _, query := range []string{"?q=", "?q=%00", "?after=%00", "?limit=", "?limit=0", "?limit=x"} {
+		h.expect(admin, "GET", "/admin/users"+query, nil, http.StatusBadRequest)
+	}
 }
 
 func TestMeListsNoPermissions(t *testing.T) {

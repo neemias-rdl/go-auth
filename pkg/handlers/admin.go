@@ -4,14 +4,49 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
+	"go-auth/internal/account"
 	"go-auth/internal/authz"
+	"go-auth/internal/pageable"
 	"go-auth/pkg/middleware"
 )
 
-var errInvalidUserID = errors.New("handlers: invalid user id")
+var (
+	errInvalidUserID = errors.New("handlers: invalid user id")
+	errInvalidLimit  = errors.New("handlers: invalid limit")
+)
+
+func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	params := pageable.PageParams{After: query.Get("after")}
+	if query.Has("limit") {
+		limit, err := strconv.Atoi(query.Get("limit"))
+		if err != nil || limit < 1 {
+			middleware.RecordError(r.Context(), fmt.Errorf("%w: %q", errInvalidLimit, query.Get("limit")))
+			writeError(w, http.StatusBadRequest, "invalid limit")
+			return
+		}
+		params.Limit = limit
+	}
+
+	var (
+		page pageable.Page[account.Account]
+		err  error
+	)
+	if query.Has("q") {
+		page, err = h.accounts.Search(r.Context(), query.Get("q"), params)
+	} else {
+		page, err = h.accounts.List(r.Context(), params)
+	}
+	if err != nil {
+		writeAccountError(w, r, err)
+		return
+	}
+	writeData(w, http.StatusOK, toUsersResponse(page))
+}
 
 func (h *Handler) listPermissions(w http.ResponseWriter, r *http.Request) {
 	keys, err := h.authz.ListPermissions(r.Context())
