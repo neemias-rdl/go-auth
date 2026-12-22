@@ -1,5 +1,4 @@
 x-app: &app
-  build: .
   image: go-auth:latest
   restart: unless-stopped
   environment:
@@ -55,9 +54,13 @@ services:
     networks:
       - backend
 
-  app1: *app
+  app1:
+    <<: *app
+    build: .
 
-  app2: *app
+  app2:
+    <<: *app
+    pull_policy: never
 
   web:
     build: ../go-auth-client
