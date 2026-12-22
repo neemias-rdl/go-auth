@@ -1,14 +1,13 @@
-{$SITE_ADDRESS:localhost} {
+{
+	servers :8081 {
+		trusted_proxies static 172.30.0.0/24
+		trusted_proxies_strict
+	}
+}
+
+(api) {
 	request_body {
 		max_size 64KB
-	}
-
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		-Server
-		-Via
 	}
 
 	reverse_proxy app1:8080 app2:8080 {
@@ -30,4 +29,20 @@
 		output stdout
 		format json
 	}
+}
+
+{$SITE_ADDRESS:localhost} {
+	import api
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+		-Via
+	}
+}
+
+http://caddy:8081 {
+	import api
 }

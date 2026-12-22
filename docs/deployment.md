@@ -69,6 +69,8 @@ No sticky sessions are needed. The app keeps no state in memory: sessions and us
 
 Caddy also limits request bodies to 64 KB, adds `Strict-Transport-Security`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and removes the `Server` and `Via` headers.
 
+Other containers on the network, such as go-auth-client, call the same load balancer at `http://caddy:8081`. That port is plain HTTP and isn't published, so nothing outside the network can reach it. It trusts `X-Forwarded-For` from the subnet, so the client address that a container passes on is kept.
+
 After editing `Caddyfile`, run `docker-compose restart caddy`. `caddy reload` doesn't work here: Docker mounts the single file by inode, and editors replace the file on save, so the container would keep reading the old copy.
 
 ## HTTPS and certificates
