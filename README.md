@@ -15,8 +15,8 @@ docker-compose.yml    # Caddy, two app instances, Postgres and optional Mailpit
 cmd/
   go-auth/main.go     # Entry point: loads config, builds the app, runs it
 pkg/                  # Public, importable packages
-  handlers/           # HTTP endpoints under /auth
-  middleware/         # Session authentication, cookie helpers, request logging
+  handlers/           # HTTP endpoints under /auth and /admin
+  middleware/         # Session authentication, permission checks, cookie helpers, CORS, request logging
 internal/             # Private application code
   app/                # Config from env and wiring of all services into the server
   store/              # Database connection and table setup
@@ -26,11 +26,12 @@ internal/             # Private application code
     store.go          #   Pool, Close, WithTx
     migrate.go        #   Migration runner
     migrator/         #   SQL used by the migration runner
-    storetest/        #   In-memory fake of the session and user queries, for tests
+    storetest/        #   In-memory fake of the session, user and permission queries, for tests
   token/              # Session token generation and peppered hashing
   hashing/            # Password hashing and verification
   mail/               # Mailer interface, SMTP sender and log-only sender
   session/            # Session lifecycle service
+  authz/              # Permissions: checks, grants, built-in keys and seeding
   account/            # Registration, email verification, login checks, password changes, deactivation
 ```
 
@@ -50,6 +51,7 @@ go test ./...
 - [Secrets and hashing](docs/secrets-hashing.md): password hashing, token hashing and the pepper
 - [Accounts](docs/accounts.md): registration, email verification, login checks, password changes and deactivation
 - [Sessions](docs/sessions.md): lifecycle, timeouts, rotation and grace
+- [Authorization](docs/authorization.md): permissions, the RequirePermission middleware and bootstrapping an admin
 - [HTTP API](docs/api.md): endpoints, request bodies, status codes and session transport
 - [Deployment](docs/deployment.md): Docker image, Caddy load balancing, HTTPS and client IPs
 - [Development](docs/development.md): tests, configuration, running the app, email and logging

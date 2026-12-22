@@ -70,7 +70,7 @@ func TestCORS(t *testing.T) {
 				t.Errorf("expose-headers = %q", res.Header.Get("Access-Control-Expose-Headers"))
 			}
 			if tt.wantPreflight {
-				if res.Header.Get("Access-Control-Allow-Methods") != "GET, POST" ||
+				if res.Header.Get("Access-Control-Allow-Methods") != "GET, POST, PUT, DELETE" ||
 					res.Header.Get("Access-Control-Allow-Headers") != "Content-Type, Authorization" ||
 					res.Header.Get("Access-Control-Max-Age") != "600" {
 					t.Errorf("preflight headers = %v", res.Header)

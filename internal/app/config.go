@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"go-auth/internal/account"
 	"go-auth/internal/hashing"
 	"go-auth/internal/mail"
 	"go-auth/internal/session"
@@ -30,23 +31,25 @@ var (
 	ErrInvalidSMTPPort    = errors.New("app: SMTP_PORT must be a port number")
 	ErrInvalidSMTPTLSFlag = errors.New("app: SMTP_REQUIRE_TLS must be a boolean")
 	ErrInvalidVerifyTTL   = errors.New("app: VERIFICATION_TTL must be a positive duration")
+	ErrInvalidAdminEmail  = errors.New("app: BOOTSTRAP_ADMIN_EMAIL must be a valid email address")
 	ErrInvalidCORSOrigins = errors.New("app: CORS_ALLOWED_ORIGINS must be comma-separated http(s) origins without path, query, fragment or credentials")
 )
 
 type Config struct {
-	DatabaseURL        string
-	TokenPepper        []byte
-	Addr               string
-	Cookie             middleware.CookieConfig
-	TrustedProxies     []netip.Prefix
-	Session            session.Config
-	Hashing            hashing.Params
-	CleanupInterval    time.Duration
-	ShutdownTimeout    time.Duration
-	BaseURL            *url.URL
-	SMTP               mail.SMTPConfig
-	VerificationTTL    time.Duration
-	CORSAllowedOrigins []string
+	DatabaseURL         string
+	TokenPepper         []byte
+	Addr                string
+	Cookie              middleware.CookieConfig
+	TrustedProxies      []netip.Prefix
+	Session             session.Config
+	Hashing             hashing.Params
+	CleanupInterval     time.Duration
+	ShutdownTimeout     time.Duration
+	BaseURL             *url.URL
+	SMTP                mail.SMTPConfig
+	VerificationTTL     time.Duration
+	CORSAllowedOrigins  []string
+	BootstrapAdminEmail string
 }
 
 func (c Config) SMTPEnabled() bool {
@@ -126,6 +129,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.CORSAllowedOrigins = origins
+
+	if v := getenv("BOOTSTRAP_ADMIN_EMAIL"); v != "" {
+		email, err := account.NormalizeEmail(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("%w: %q", ErrInvalidAdminEmail, v)
+		}
+		cfg.BootstrapAdminEmail = email
+	}
 
 	return cfg, nil
 }

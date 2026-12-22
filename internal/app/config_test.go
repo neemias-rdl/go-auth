@@ -35,6 +35,9 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if cfg.CORSAllowedOrigins != nil {
 		t.Fatalf("cors origins = %v, want none", cfg.CORSAllowedOrigins)
 	}
+	if cfg.BootstrapAdminEmail != "" {
+		t.Fatalf("bootstrap admin = %q, want none", cfg.BootstrapAdminEmail)
+	}
 	if cfg.SMTPEnabled() || cfg.SMTP.Port != "587" || !cfg.SMTP.RequireTLS {
 		t.Fatalf("smtp defaults = %+v", cfg.SMTP)
 	}
@@ -117,6 +120,7 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"smtp host without from", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_HOST": "smtp.example.com"}, ErrMissingSMTPFrom},
 		{"bad smtp from", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_FROM": "nope"}, ErrInvalidSMTPFrom},
 		{"bad smtp port", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_PORT": "70000"}, ErrInvalidSMTPPort},
+		{"bad bootstrap admin email", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "BOOTSTRAP_ADMIN_EMAIL": "nope"}, ErrInvalidAdminEmail},
 		{"bad smtp tls flag", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "SMTP_REQUIRE_TLS": "maybe"}, ErrInvalidSMTPTLSFlag},
 	}
 	for _, tc := range tests {
@@ -125,5 +129,17 @@ func TestLoadConfigErrors(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLoadConfigBootstrapAdmin(t *testing.T) {
+	cfg, err := LoadConfig(env(map[string]string{
+		"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "BOOTSTRAP_ADMIN_EMAIL": " Admin@Example.com ",
+	}))
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.BootstrapAdminEmail != "admin@example.com" {
+		t.Fatalf("bootstrap admin = %q", cfg.BootstrapAdminEmail)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"go-auth/internal/account"
+	"go-auth/internal/authz"
 	"go-auth/internal/hashing"
 	"go-auth/internal/session"
 	"go-auth/internal/store/storetest"
@@ -60,6 +61,7 @@ type harness struct {
 	clock  time.Time
 	db     *fakePinger
 	mailer *recordingMailer
+	authz  *authz.Service
 }
 
 func newHarness(t *testing.T) *harness {
@@ -91,8 +93,16 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 
+	h.authz, err = authz.New(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.authz.Seed(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
 	cookie := middleware.CookieConfig{Name: "session", Secure: false}
-	h.srv = httptest.NewServer(New(accounts, sessions, h.db, cookie).Routes())
+	h.srv = httptest.NewServer(New(accounts, sessions, h.authz, h.db, cookie).Routes())
 	t.Cleanup(h.srv.Close)
 	return h
 }

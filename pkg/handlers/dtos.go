@@ -42,6 +42,23 @@ type accountResponse struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type meResponse struct {
+	accountResponse
+	Permissions []string `json:"permissions"`
+}
+
+type createPermissionRequest struct {
+	Key string `json:"key"`
+}
+
+type permissionResponse struct {
+	Key string `json:"key"`
+}
+
+type permissionsResponse struct {
+	Permissions []string `json:"permissions"`
+}
+
 type loginResponse struct {
 	Account   accountResponse `json:"account"`
 	ExpiresAt time.Time       `json:"expires_at"`

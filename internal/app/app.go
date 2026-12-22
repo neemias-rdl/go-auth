@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go-auth/internal/account"
+	"go-auth/internal/authz"
 	"go-auth/internal/hashing"
 	"go-auth/internal/mail"
 	"go-auth/internal/session"
@@ -22,6 +23,7 @@ type App struct {
 	store    *store.Store
 	Accounts *account.Service
 	Sessions *session.Service
+	Authz    *authz.Service
 	Handler  http.Handler
 }
 
@@ -64,7 +66,17 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		return nil, err
 	}
 
-	var handler http.Handler = handlers.New(accounts, sessions, st, cfg.Cookie).Routes()
+	perms, err := authz.New(st)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	if err := bootstrapAuthz(ctx, perms, cfg.BootstrapAdminEmail); err != nil {
+		st.Close()
+		return nil, err
+	}
+
+	var handler http.Handler = handlers.New(accounts, sessions, perms, st, cfg.Cookie).Routes()
 	handler = middleware.CORS(cfg.CORSAllowedOrigins)(handler)
 	handler = middleware.Logging(slog.Default(), cfg.TrustedProxies)(handler)
 
@@ -73,8 +85,29 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		store:    st,
 		Accounts: accounts,
 		Sessions: sessions,
+		Authz:    perms,
 		Handler:  handler,
 	}, nil
+}
+
+// A missing admin account only warns, so the server can start before the admin has registered.
+func bootstrapAuthz(ctx context.Context, perms *authz.Service, adminEmail string) error {
+	if err := perms.Seed(ctx); err != nil {
+		return err
+	}
+	if adminEmail == "" {
+		return nil
+	}
+	err := perms.GrantByEmail(ctx, adminEmail, authz.PermManage)
+	if errors.Is(err, authz.ErrUserNotFound) {
+		slog.Warn("BOOTSTRAP_ADMIN_EMAIL account not found: register it and restart to grant admin", "email", adminEmail)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	slog.Info("bootstrap admin granted", "email", adminEmail, "permission", authz.PermManage)
+	return nil
 }
 
 func newMailer(cfg Config) (mail.Mailer, error) {

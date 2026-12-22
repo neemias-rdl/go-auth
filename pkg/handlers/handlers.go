@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go-auth/internal/account"
+	"go-auth/internal/authz"
 	"go-auth/internal/session"
 	"go-auth/pkg/middleware"
 )
@@ -29,12 +30,13 @@ type Pinger interface {
 type Handler struct {
 	accounts *account.Service
 	sessions *session.Service
+	authz    *authz.Service
 	db       Pinger
 	cookie   middleware.CookieConfig
 }
 
-func New(accounts *account.Service, sessions *session.Service, db Pinger, cookie middleware.CookieConfig) *Handler {
-	return &Handler{accounts: accounts, sessions: sessions, db: db, cookie: cookie}
+func New(accounts *account.Service, sessions *session.Service, perms *authz.Service, db Pinger, cookie middleware.CookieConfig) *Handler {
+	return &Handler{accounts: accounts, sessions: sessions, authz: perms, db: db, cookie: cookie}
 }
 
 func (h *Handler) Routes() http.Handler {
@@ -51,6 +53,16 @@ func (h *Handler) Routes() http.Handler {
 	mux.Handle("GET /auth/me", auth(http.HandlerFunc(h.me)))
 	mux.Handle("POST /auth/password", auth(http.HandlerFunc(h.changePassword)))
 	mux.Handle("POST /auth/deactivate", auth(http.HandlerFunc(h.deactivate)))
+
+	admin := func(fn http.HandlerFunc) http.Handler {
+		return auth(middleware.RequirePermission(h.authz, authz.PermManage)(fn))
+	}
+	mux.Handle("GET /admin/permissions", admin(h.listPermissions))
+	mux.Handle("POST /admin/permissions", admin(h.createPermission))
+	mux.Handle("DELETE /admin/permissions/{key}", admin(h.deletePermission))
+	mux.Handle("GET /admin/users/{id}/permissions", admin(h.listUserPermissions))
+	mux.Handle("PUT /admin/users/{id}/permissions/{key}", admin(h.grantPermission))
+	mux.Handle("DELETE /admin/users/{id}/permissions/{key}", admin(h.revokePermission))
 
 	return mux
 }
@@ -140,7 +152,12 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		writeAccountError(w, r, err)
 		return
 	}
-	writeData(w, http.StatusOK, toAccountResponse(acc))
+	perms, err := h.authz.List(r.Context(), auth.Session.UserID)
+	if err != nil {
+		internalError(w, r, err)
+		return
+	}
+	writeData(w, http.StatusOK, meResponse{accountResponse: toAccountResponse(acc), Permissions: perms})
 }
 
 func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {

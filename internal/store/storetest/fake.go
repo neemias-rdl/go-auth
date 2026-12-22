@@ -10,20 +10,27 @@ import (
 	"go-auth/internal/store/db"
 )
 
-// Store is an in-memory store that mirrors the session and user queries in
+// Store is an in-memory store that mirrors the session, user and permission queries in
 // internal/store/queries. Unimplemented db.Querier methods panic.
 // Sessions of users not in Users are treated as belonging to active users.
 type Store struct {
 	db.Querier
-	Rows    map[string]*db.Session
-	Users   map[uuid.UUID]*db.User
-	Now     func() time.Time
-	Touches int
-	TXs     int
+	Rows        map[string]*db.Session
+	Users       map[uuid.UUID]*db.User
+	Permissions map[uuid.UUID]*db.Permission
+	Grants      map[grant]struct{}
+	Now         func() time.Time
+	Touches     int
+	TXs         int
 }
 
 func New() *Store {
-	return &Store{Rows: make(map[string]*db.Session), Users: make(map[uuid.UUID]*db.User)}
+	return &Store{
+		Rows:        make(map[string]*db.Session),
+		Users:       make(map[uuid.UUID]*db.User),
+		Permissions: make(map[uuid.UUID]*db.Permission),
+		Grants:      make(map[grant]struct{}),
+	}
 }
 
 func (f *Store) now() time.Time {

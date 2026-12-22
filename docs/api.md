@@ -1,6 +1,6 @@
 # HTTP API
 
-`pkg/handlers` exposes the account and session services under `/auth`. Request bodies are JSON: send `Content-Type: application/json`, keep the body under 16 KB, and send only the documented fields. Anything else returns `415` or `400`.
+`pkg/handlers` exposes the account and session services under `/auth`, and permission management under `/admin`. Request bodies are JSON: send `Content-Type: application/json`, keep the body under 16 KB, and send only the documented fields. Anything else returns `415` or `400`.
 
 Every JSON response uses the same envelope: successful responses put their payload in `data`, and errors put a message in `error`.
 
@@ -20,7 +20,7 @@ Every JSON response uses the same envelope: successful responses put their paylo
 | `POST /auth/login` | No | `{"email", "password"}` | `200`, with `{"account", "expires_at"}` in `data`, and sets the session cookie |
 | `GET /auth/verify?token=…` | No | None | `200`, with `{"verified": true}` in `data` |
 | `POST /auth/verify/resend` | No | `{"email"}` | `202` with no body, whether or not the account exists or needs verifying |
-| `GET /auth/me` | Yes | None | `200`, with the account in `data` |
+| `GET /auth/me` | Yes | None | `200`, with the account and its `permissions` (sorted keys) in `data` |
 | `POST /auth/password` | Yes | `{"current_password", "new_password"}` | `200` with a new session, like login |
 | `POST /auth/logout` | Yes | None | `204`, and clears the cookie |
 | `POST /auth/logout-all` | Yes | None | `204`, ends every session of the user, and clears the cookie |
@@ -30,22 +30,37 @@ An account is returned as `{"id", "email", "verified", "created_at"}`. Registeri
 
 Changing the password ends every session, including the current one, so the response carries a fresh session for the caller. Other devices have to log in again. Deactivation asks for the password again, so a stolen session alone can't deactivate an account.
 
+## Admin endpoints
+
+These need a session whose user holds `permissions.manage` (see [authorization.md](authorization.md)); otherwise they return `401` or `403`.
+
+| Method and path | Body | Success |
+|---|---|---|
+| `GET /admin/permissions` | None | `200`, with `{"permissions": [keys]}` in `data` |
+| `POST /admin/permissions` | `{"key"}` | `201`, with `{"key"}` in `data` |
+| `DELETE /admin/permissions/{key}` | None | `204`, and removes every grant of it. Built-in keys return `409` |
+| `GET /admin/users/{id}/permissions` | None | `200`, with `{"permissions": [keys]}` in `data` |
+| `PUT /admin/users/{id}/permissions/{key}` | None | `204`. Granting a held permission is a no-op |
+| `DELETE /admin/users/{id}/permissions/{key}` | None | `204`. Revoking a permission the user doesn't hold is a no-op |
+
+An unknown user or permission returns `404`, a malformed user ID or key `400`, and creating an existing key `409`.
+
 ## Status codes
 
 | Status | Meaning |
 |---|---|
 | `400` | Invalid email, invalid password, a malformed body, or an invalid, expired or used verification link |
 | `401` | Missing, invalid or expired session, or wrong credentials |
-| `403` | The account is deactivated or its email isn't verified (both only after the correct password) |
-| `404` | The account no longer exists |
+| `403` | The account is deactivated or its email isn't verified (both only after the correct password), or the user lacks a required permission |
+| `404` | The account, user or permission doesn't exist |
 | `405` | Wrong HTTP method for the path |
-| `409` | The email is already registered |
+| `409` | The email is already registered, the permission already exists, or a built-in permission can't be deleted |
 | `415` | The body isn't `application/json` |
 | `500` | An unexpected server error |
 
 ## Cross-origin requests
 
-Browser clients on another origin must be listed in `CORS_ALLOWED_ORIGINS` (see [development.md](development.md#run)). For a listed origin, responses carry `Access-Control-Allow-Origin: <origin>` and `Access-Control-Allow-Credentials: true`, so `fetch(..., {credentials: "include"})` sends and receives the session cookie, and `Access-Control-Expose-Headers: X-Session-Token` lets scripts read rotated tokens. Preflight `OPTIONS` requests get `204` with `GET, POST` methods, `Content-Type, Authorization` headers and a 10-minute `Max-Age`; preflights from other origins get `403`. Other requests from unlisted origins still run but get no CORS headers, so the browser hides the response.
+Browser clients on another origin must be listed in `CORS_ALLOWED_ORIGINS` (see [development.md](development.md#run)). For a listed origin, responses carry `Access-Control-Allow-Origin: <origin>` and `Access-Control-Allow-Credentials: true`, so `fetch(..., {credentials: "include"})` sends and receives the session cookie, and `Access-Control-Expose-Headers: X-Session-Token` lets scripts read rotated tokens. Preflight `OPTIONS` requests get `204` with `GET, POST, PUT, DELETE` methods, `Content-Type, Authorization` headers and a 10-minute `Max-Age`; preflights from other origins get `403`. Other requests from unlisted origins still run but get no CORS headers, so the browser hides the response.
 
 The cookie is `SameSite=Lax`, so cross-origin cookie auth only works between origins on the same site, such as `app.example.com` and `auth.example.com`. A client on a different site must use the bearer header.
 
