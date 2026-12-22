@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"go-auth/internal/account"
 	"go-auth/internal/authz"
 	"go-auth/internal/hashing"
+	"go-auth/internal/ratelimit"
 	"go-auth/internal/session"
 	"go-auth/internal/store/storetest"
 	"go-auth/internal/token"
@@ -102,7 +104,12 @@ func newHarness(t *testing.T) *harness {
 	}
 
 	cookie := middleware.CookieConfig{Name: "session", Secure: false}
-	h.srv = httptest.NewServer(New(accounts, sessions, h.authz, h.db, cookie).Routes())
+	limiter, err := ratelimit.New(st, tokens, ratelimit.DefaultConfig, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loopback := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	h.srv = httptest.NewServer(New(accounts, sessions, h.authz, limiter, h.db, cookie, loopback).Routes())
 	t.Cleanup(h.srv.Close)
 	return h
 }

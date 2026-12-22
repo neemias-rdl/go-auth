@@ -116,7 +116,7 @@ func levelFor(status int) slog.Level {
 	switch {
 	case status >= 500:
 		return slog.LevelError
-	case status == http.StatusUnauthorized, status == http.StatusForbidden:
+	case status == http.StatusUnauthorized, status == http.StatusForbidden, status == http.StatusTooManyRequests:
 		return slog.LevelWarn
 	default:
 		return slog.LevelInfo

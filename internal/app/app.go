@@ -11,6 +11,7 @@ import (
 	"go-auth/internal/authz"
 	"go-auth/internal/hashing"
 	"go-auth/internal/mail"
+	"go-auth/internal/ratelimit"
 	"go-auth/internal/session"
 	"go-auth/internal/store"
 	"go-auth/internal/token"
@@ -24,6 +25,7 @@ type App struct {
 	Accounts *account.Service
 	Sessions *session.Service
 	Authz    *authz.Service
+	limiter  *ratelimit.Service
 	Handler  http.Handler
 }
 
@@ -76,7 +78,16 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		return nil, err
 	}
 
-	var handler http.Handler = handlers.New(accounts, sessions, perms, st, cfg.Cookie).Routes()
+	limiter, err := ratelimit.New(st, tokens, cfg.RateLimit, nil)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	if !cfg.RateLimit.Enabled {
+		slog.Warn("RATE_LIMIT_ENABLED is false: login and email endpoints are not rate limited")
+	}
+
+	var handler http.Handler = handlers.New(accounts, sessions, perms, limiter, st, cfg.Cookie, cfg.TrustedProxies).Routes()
 	handler = middleware.CORS(cfg.CORSAllowedOrigins)(handler)
 	handler = middleware.Logging(slog.Default(), cfg.TrustedProxies)(handler)
 
@@ -86,6 +97,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		Accounts: accounts,
 		Sessions: sessions,
 		Authz:    perms,
+		limiter:  limiter,
 		Handler:  handler,
 	}, nil
 }
@@ -165,12 +177,17 @@ func (a *App) cleanupLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			n, err := a.Sessions.Cleanup(ctx)
-			if err != nil {
-				slog.Warn("session cleanup failed", "err", err)
-				continue
-			}
-			slog.Info("session cleanup", "deleted", n)
+			runCleanup(ctx, "session cleanup", a.Sessions.Cleanup)
+			runCleanup(ctx, "rate limit cleanup", a.limiter.Cleanup)
 		}
 	}
+}
+
+func runCleanup(ctx context.Context, name string, cleanup func(context.Context) (int64, error)) {
+	n, err := cleanup(ctx)
+	if err != nil {
+		slog.Warn(name+" failed", "err", err)
+		return
+	}
+	slog.Info(name, "deleted", n)
 }

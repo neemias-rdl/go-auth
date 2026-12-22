@@ -71,7 +71,7 @@ Use `SMTP_HOST=localhost` instead when running the app with `go run`. Open the i
 - **Passive health checks:** after 3 failures within 5 seconds (no connection, or a `502`, `503` or `504` response), an instance is taken out until those failures are more than 5 seconds old.
 - **Retries:** if the chosen instance can't be reached, Caddy tries another every 250 ms for up to 5 seconds before answering `502`.
 
-No sticky sessions are needed. The app keeps no state in memory: sessions and users live in Postgres, so a cookie issued by `app1` works on `app2`. Every instance runs the hourly session cleanup; the delete is idempotent, so overlapping runs are harmless.
+No sticky sessions are needed. The app keeps no state in memory: sessions, users and rate limit counters live in Postgres, so a cookie issued by `app1` works on `app2`. Every instance runs the hourly cleanup of sessions and rate limit counters; the deletes are idempotent, so overlapping runs are harmless.
 
 Both sites limit request bodies to 64 KB. The public one also adds `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and removes the `Server` and `Via` headers. It adds `Strict-Transport-Security` for real domains only: on `localhost`, that header would make some browsers force HTTPS on every other local project too.
 
@@ -118,3 +118,5 @@ So if a client sends `X-Forwarded-For: 6.6.6.6` and connects from `198.51.100.9`
 `docker-compose.yml` fixes the network's subnet to `172.30.0.0/24` and sets `TRUSTED_PROXIES` to the same range, so the two always match. Without the fixed subnet, Docker picks a different range per machine. The whole subnet is trusted because both Caddy and `web` add entries to the list. If the range clashes with a network on the server, change both values together.
 
 On macOS with colima, `client_ip` shows `172.30.0.1`, the network gateway, because colima's port forwarding hides the real address. On a Linux server with published ports, Caddy sees the real client.
+
+Rate limits per IP use the same address, so every user on colima shares one counter: 10 registrations an hour in total, for example. Set `RATE_LIMIT_ENABLED=false` in `.env` if that gets in the way locally. The Compose network is IPv4 only, so IPv6 visitors may also show up as the gateway on a Linux server; before going live, check `client_ip` in the logs with requests from both.

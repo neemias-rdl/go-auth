@@ -8,10 +8,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"go-auth/internal/account"
 	"go-auth/internal/authz"
+	"go-auth/internal/ratelimit"
 	"go-auth/internal/session"
 	"go-auth/pkg/middleware"
 )
@@ -28,15 +30,27 @@ type Pinger interface {
 }
 
 type Handler struct {
-	accounts *account.Service
-	sessions *session.Service
-	authz    *authz.Service
-	db       Pinger
-	cookie   middleware.CookieConfig
+	accounts       *account.Service
+	sessions       *session.Service
+	authz          *authz.Service
+	limiter        *ratelimit.Service
+	limits         ratelimit.Config
+	db             Pinger
+	cookie         middleware.CookieConfig
+	trustedProxies []netip.Prefix
 }
 
-func New(accounts *account.Service, sessions *session.Service, perms *authz.Service, db Pinger, cookie middleware.CookieConfig) *Handler {
-	return &Handler{accounts: accounts, sessions: sessions, authz: perms, db: db, cookie: cookie}
+func New(accounts *account.Service, sessions *session.Service, perms *authz.Service, limiter *ratelimit.Service, db Pinger, cookie middleware.CookieConfig, trustedProxies []netip.Prefix) *Handler {
+	return &Handler{
+		accounts:       accounts,
+		sessions:       sessions,
+		authz:          perms,
+		limiter:        limiter,
+		limits:         limiter.Config(),
+		db:             db,
+		cookie:         cookie,
+		trustedProxies: trustedProxies,
+	}
 }
 
 func (h *Handler) Routes() http.Handler {
@@ -81,6 +95,9 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
+	if !h.allow(w, r, h.limits.RegisterIP, h.clientKey(r)) {
+		return
+	}
 	var req credentialsRequest
 	if !decode(w, r, &req) {
 		return
@@ -94,8 +111,17 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	client := h.clientKey(r)
+	if !h.allow(w, r, h.limits.LoginIP, client) {
+		return
+	}
 	var req credentialsRequest
 	if !decode(w, r, &req) {
+		return
+	}
+
+	email, emailErr := account.NormalizeEmail(req.Email)
+	if emailErr == nil && (!h.allow(w, r, h.limits.LoginIPEmail, client, email) || !h.allow(w, r, h.limits.LoginEmail, email)) {
 		return
 	}
 	acc, err := h.accounts.VerifyCredentials(r.Context(), req.Email, req.Password)
@@ -103,10 +129,17 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		writeAccountError(w, r, err)
 		return
 	}
+	if err := h.limiter.Reset(r.Context(), h.limits.LoginIPEmail, client, email); err != nil {
+		internalError(w, r, err)
+		return
+	}
 	h.startSession(w, r, acc, http.StatusOK)
 }
 
 func (h *Handler) verifyEmail(w http.ResponseWriter, r *http.Request) {
+	if !h.allow(w, r, h.limits.VerifyIP, h.clientKey(r)) {
+		return
+	}
 	if err := h.accounts.VerifyEmail(r.Context(), r.URL.Query().Get("token")); err != nil {
 		writeAccountError(w, r, err)
 		return
@@ -115,11 +148,22 @@ func (h *Handler) verifyEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) resendVerification(w http.ResponseWriter, r *http.Request) {
+	if !h.allow(w, r, h.limits.ResendIP, h.clientKey(r)) {
+		return
+	}
 	var req resendVerificationRequest
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := h.accounts.ResendVerification(r.Context(), req.Email); err != nil {
+	email, err := account.NormalizeEmail(req.Email)
+	if err != nil {
+		writeAccountError(w, r, err)
+		return
+	}
+	if !h.allow(w, r, h.limits.ResendEmail, email) {
+		return
+	}
+	if err := h.accounts.ResendVerification(r.Context(), email); err != nil {
 		writeAccountError(w, r, err)
 		return
 	}
@@ -167,6 +211,9 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth, _ := middleware.FromContext(r.Context())
+	if !h.allow(w, r, h.limits.PasswordUser, auth.Session.UserID.String()) {
+		return
+	}
 	if err := h.accounts.ChangePassword(r.Context(), auth.Session.UserID, req.CurrentPassword, req.NewPassword); err != nil {
 		writeAccountError(w, r, err)
 		return
@@ -185,6 +232,9 @@ func (h *Handler) deactivate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth, _ := middleware.FromContext(r.Context())
+	if !h.allow(w, r, h.limits.PasswordUser, auth.Session.UserID.String()) {
+		return
+	}
 	acc, err := h.accounts.Get(r.Context(), auth.Session.UserID)
 	if err != nil {
 		writeAccountError(w, r, err)

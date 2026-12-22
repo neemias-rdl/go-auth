@@ -76,6 +76,18 @@ Deactivation is permanent for now; there's no reactivation or deletion. A deacti
 
 Sending is best effort. A failed or slow send (5-second limit) is logged as `verification email failed` and doesn't fail registration; the user can ask for a new email.
 
-`ResendVerification` issues a new token, which replaces the old one, so earlier links stop working, and the expiry starts again. For unknown, verified and deactivated accounts it returns `nil` without sending anything, so the response doesn't reveal account state. It isn't rate limited yet.
+`ResendVerification` issues a new token, which replaces the old one, so earlier links stop working, and the expiry starts again. For unknown, verified and deactivated accounts it returns `nil` without sending anything, so the response doesn't reveal account state. Requests are limited per IP and per email (see [Rate limiting](#rate-limiting)).
 
 Accounts created before migration `0002_email_verification` have no `verified_at`, so they must verify through a resend before they can log in again.
+
+## Rate limiting
+
+`internal/ratelimit` slows down password guessing, mass registration and email flooding. The limits are in `ratelimit.DefaultConfig` and listed in [api.md](api.md#rate-limits). `RATE_LIMIT_ENABLED=false` turns them off.
+
+- `Hit` counts an attempt in Postgres with a single upsert and returns a `*LimitedError` once the limit is exceeded. Handlers call it before any password hashing, so parallel requests can't slip past and rejected ones don't cost an argon2 run.
+- Keys are HMAC-SHA256 hashes made with `TOKEN_PEPPER`, so the table holds no emails or IPs.
+- Login checks the IP limit, then IP and email, then email. A client stopped by its own limit doesn't use up the account's.
+- The email limit slows guessing spread over many IPs, but anyone can use it up and block that account's logins until the hour ends. That is why it's much looser than the others.
+- If the database can't be reached, the request fails with `500` rather than skipping the limit.
+
+Limits per IP depend on the app seeing real client addresses (see [deployment.md](deployment.md#client-ip-behind-the-proxy)).

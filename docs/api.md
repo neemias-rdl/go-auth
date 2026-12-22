@@ -59,11 +59,29 @@ An unknown user or permission returns `404`, a malformed user ID or key `400`, a
 | `405` | Wrong HTTP method for the path |
 | `409` | The email is already registered, the permission already exists, or a built-in permission can't be deleted |
 | `415` | The body isn't `application/json` |
+| `429` | Too many attempts; retry after the number of seconds in `Retry-After` |
 | `500` | An unexpected server error |
+
+## Rate limits
+
+Attempts are counted in fixed windows shared by every app instance. Over the limit, the response is `429` with `{"error": "too many requests"}` and a `Retry-After` header in seconds.
+
+| Endpoint | Counted per | Limit |
+|---|---|---|
+| `POST /auth/login` | IP | 50 per 15 minutes |
+| | IP and email | 10 per 15 minutes, cleared by a successful login |
+| | email | 100 per hour |
+| `POST /auth/register` | IP | 10 per hour |
+| `POST /auth/verify/resend` | IP | 10 per hour |
+| | email | 3 per hour |
+| `GET /auth/verify` | IP | 30 per 15 minutes |
+| `POST /auth/password` and `POST /auth/deactivate`, together | user | 10 per 15 minutes |
+
+Successful requests count too. IPv6 addresses are counted per `/64` network. Unknown emails are counted like registered ones, so a `429` doesn't reveal whether an account exists. Other endpoints aren't limited. See [accounts.md](accounts.md#rate-limiting) for how it works.
 
 ## Cross-origin requests
 
-Browser clients on another origin must be listed in `CORS_ALLOWED_ORIGINS` (see [development.md](development.md#run)). For a listed origin, responses carry `Access-Control-Allow-Origin: <origin>` and `Access-Control-Allow-Credentials: true`, so `fetch(..., {credentials: "include"})` sends and receives the session cookie, and `Access-Control-Expose-Headers: X-Session-Token` lets scripts read rotated tokens. Preflight `OPTIONS` requests get `204` with `GET, POST, PUT, DELETE` methods, `Content-Type, Authorization` headers and a 10-minute `Max-Age`; preflights from other origins get `403`. Other requests from unlisted origins still run but get no CORS headers, so the browser hides the response.
+Browser clients on another origin must be listed in `CORS_ALLOWED_ORIGINS` (see [development.md](development.md#run)). For a listed origin, responses carry `Access-Control-Allow-Origin: <origin>` and `Access-Control-Allow-Credentials: true`, so `fetch(..., {credentials: "include"})` sends and receives the session cookie, and `Access-Control-Expose-Headers: X-Session-Token, Retry-After` lets scripts read rotated tokens and rate limit delays. Preflight `OPTIONS` requests get `204` with `GET, POST, PUT, DELETE` methods, `Content-Type, Authorization` headers and a 10-minute `Max-Age`; preflights from other origins get `403`. Other requests from unlisted origins still run but get no CORS headers, so the browser hides the response.
 
 The cookie is `SameSite=Lax`, so cross-origin cookie auth only works between origins on the same site, such as `app.example.com` and `auth.example.com`. A client on a different site must use the bearer header.
 

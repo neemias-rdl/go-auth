@@ -17,6 +17,7 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeactivateUser(ctx context.Context, arg DeactivateUserParams) (int64, error)
 	DeleteDeadSessions(ctx context.Context, cutoff time.Time) (int64, error)
+	DeleteExpiredRateLimits(ctx context.Context, now time.Time) (int64, error)
 	DeletePermission(ctx context.Context, id uuid.UUID) error
 	DeleteUser(ctx context.Context, id uuid.UUID) error
 	GetPermissionByKey(ctx context.Context, key string) (Permission, error)
@@ -25,10 +26,13 @@ type Querier interface {
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GrantPermission(ctx context.Context, arg GrantPermissionParams) error
+	// Counts one hit, starting a new window if the previous one has expired.
+	HitRateLimit(ctx context.Context, arg HitRateLimitParams) (HitRateLimitRow, error)
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	ListUserPermissionKeys(ctx context.Context, userID uuid.UUID) ([]string, error)
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error)
 	MarkReplaced(ctx context.Context, arg MarkReplacedParams) (int64, error)
+	ResetRateLimit(ctx context.Context, key []byte) error
 	RevokePermission(ctx context.Context, arg RevokePermissionParams) error
 	// Walks replaced_by both ways; clearing it ends any grace period.
 	RevokeSessionChain(ctx context.Context, arg RevokeSessionChainParams) (int64, error)

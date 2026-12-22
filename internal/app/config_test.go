@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go-auth/internal/mail"
+	"go-auth/internal/ratelimit"
 	"go-auth/internal/session"
 )
 
@@ -31,6 +32,9 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 	if cfg.BaseURL.String() != "http://localhost:8080" || cfg.VerificationTTL != 24*time.Hour {
 		t.Fatalf("base url = %v, ttl = %v", cfg.BaseURL, cfg.VerificationTTL)
+	}
+	if cfg.RateLimit != ratelimit.DefaultConfig || !cfg.RateLimit.Enabled {
+		t.Fatalf("rate limit config = %+v", cfg.RateLimit)
 	}
 	if cfg.CORSAllowedOrigins != nil {
 		t.Fatalf("cors origins = %v, want none", cfg.CORSAllowedOrigins)
@@ -68,13 +72,16 @@ func TestLoadConfigMailOverrides(t *testing.T) {
 func TestLoadConfigOverrides(t *testing.T) {
 	cfg, err := LoadConfig(env(map[string]string{
 		"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "ADDR": "127.0.0.1:9000", "COOKIE_SECURE": "false",
-		"TRUSTED_PROXIES": "172.18.0.0/16",
+		"TRUSTED_PROXIES": "172.18.0.0/16", "RATE_LIMIT_ENABLED": "false",
 	}))
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
 	if len(cfg.TrustedProxies) != 1 || cfg.TrustedProxies[0].String() != "172.18.0.0/16" {
 		t.Fatalf("trusted proxies = %v", cfg.TrustedProxies)
+	}
+	if cfg.RateLimit.Enabled {
+		t.Fatal("rate limiting is still enabled")
 	}
 	if cfg.Addr != "127.0.0.1:9000" || cfg.Cookie.Secure || cfg.Cookie.Name != "session" {
 		t.Fatalf("overrides not applied: %+v", cfg)
@@ -105,6 +112,7 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"missing pepper", map[string]string{"DATABASE_URL": "postgres://x"}, ErrInvalidPepper},
 		{"weak pepper", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": "tokenpepper"}, ErrInvalidPepper},
 		{"bad trusted proxies", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "TRUSTED_PROXIES": "nope"}, ErrInvalidProxies},
+		{"bad rate limit flag", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "RATE_LIMIT_ENABLED": "maybe"}, ErrInvalidRateLimitFlag},
 		{"bad cookie flag", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "COOKIE_SECURE": "maybe"}, ErrInvalidCookieFlag},
 		{"relative base url", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "APP_BASE_URL": "/auth"}, ErrInvalidBaseURL},
 		{"non-http base url", map[string]string{"DATABASE_URL": "postgres://x", "TOKEN_PEPPER": pepper, "APP_BASE_URL": "ftp://x"}, ErrInvalidBaseURL},

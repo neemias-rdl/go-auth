@@ -15,6 +15,12 @@ type Permission struct {
 	Key string    `json:"key"`
 }
 
+type RateLimit struct {
+	Key       []byte    `json:"key"`
+	Hits      int32     `json:"hits"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 type Session struct {
 	SessionIDHash []byte     `json:"session_id_hash"`
 	UserID        uuid.UUID  `json:"user_id"`

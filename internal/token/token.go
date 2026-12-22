@@ -62,6 +62,11 @@ func (h *Hasher) Hash(raw string) ([]byte, error) {
 	return h.sum(raw), nil
 }
 
+// HashKey derives a lookup key from parts, which must not contain NUL bytes.
+func (h *Hasher) HashKey(parts ...string) []byte {
+	return h.sum(strings.Join(parts, "\x00"))
+}
+
 func (h *Hasher) sum(raw string) []byte {
 	mac := hmac.New(sha256.New, h.pepper)
 	mac.Write([]byte(raw))

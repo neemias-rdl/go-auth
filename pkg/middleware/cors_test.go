@@ -66,7 +66,7 @@ func TestCORS(t *testing.T) {
 				t.Errorf("allow-origin = %q, want none", gotOrigin)
 			}
 
-			if tt.wantAllowed && !tt.wantPreflight && res.Header.Get("Access-Control-Expose-Headers") != "X-Session-Token" {
+			if tt.wantAllowed && !tt.wantPreflight && res.Header.Get("Access-Control-Expose-Headers") != "X-Session-Token, Retry-After" {
 				t.Errorf("expose-headers = %q", res.Header.Get("Access-Control-Expose-Headers"))
 			}
 			if tt.wantPreflight {

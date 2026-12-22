@@ -26,12 +26,13 @@ internal/             # Private application code
     store.go          #   Pool, Close, WithTx
     migrate.go        #   Migration runner
     migrator/         #   SQL used by the migration runner
-    storetest/        #   In-memory fake of the session, user and permission queries, for tests
+    storetest/        #   In-memory fake of the session, user, permission and rate limit queries, for tests
   pageable/           # Shared pagination types: PageParams and the generic Page[T]
   token/              # Session token generation and peppered hashing
   hashing/            # Password hashing and verification
   mail/               # Mailer interface, SMTP sender and log-only sender
   session/            # Session lifecycle service
+  ratelimit/          # Attempt limits per IP, email and user
   authz/              # Permissions: checks, grants, built-in keys and seeding
   account/            # Registration, email verification, login checks, password changes, deactivation
 ```

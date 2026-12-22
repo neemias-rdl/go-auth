@@ -15,24 +15,26 @@ import (
 	"go-auth/internal/account"
 	"go-auth/internal/hashing"
 	"go-auth/internal/mail"
+	"go-auth/internal/ratelimit"
 	"go-auth/internal/session"
 	"go-auth/internal/token"
 	"go-auth/pkg/middleware"
 )
 
 var (
-	ErrMissingDatabaseURL = errors.New("app: DATABASE_URL is required")
-	ErrInvalidPepper      = errors.New("app: TOKEN_PEPPER must be base64 of at least 32 bytes")
-	ErrInvalidCookieFlag  = errors.New("app: COOKIE_SECURE must be a boolean")
-	ErrInvalidProxies     = errors.New("app: TRUSTED_PROXIES must be comma-separated IPs or CIDR ranges")
-	ErrInvalidBaseURL     = errors.New("app: APP_BASE_URL must be an absolute http(s) URL without query or fragment")
-	ErrMissingSMTPFrom    = errors.New("app: SMTP_FROM is required when SMTP_HOST is set")
-	ErrInvalidSMTPFrom    = errors.New("app: SMTP_FROM must be a valid email address")
-	ErrInvalidSMTPPort    = errors.New("app: SMTP_PORT must be a port number")
-	ErrInvalidSMTPTLSFlag = errors.New("app: SMTP_REQUIRE_TLS must be a boolean")
-	ErrInvalidVerifyTTL   = errors.New("app: VERIFICATION_TTL must be a positive duration")
-	ErrInvalidAdminEmail  = errors.New("app: BOOTSTRAP_ADMIN_EMAIL must be a valid email address")
-	ErrInvalidCORSOrigins = errors.New("app: CORS_ALLOWED_ORIGINS must be comma-separated http(s) origins without path, query, fragment or credentials")
+	ErrMissingDatabaseURL   = errors.New("app: DATABASE_URL is required")
+	ErrInvalidPepper        = errors.New("app: TOKEN_PEPPER must be base64 of at least 32 bytes")
+	ErrInvalidCookieFlag    = errors.New("app: COOKIE_SECURE must be a boolean")
+	ErrInvalidProxies       = errors.New("app: TRUSTED_PROXIES must be comma-separated IPs or CIDR ranges")
+	ErrInvalidBaseURL       = errors.New("app: APP_BASE_URL must be an absolute http(s) URL without query or fragment")
+	ErrMissingSMTPFrom      = errors.New("app: SMTP_FROM is required when SMTP_HOST is set")
+	ErrInvalidSMTPFrom      = errors.New("app: SMTP_FROM must be a valid email address")
+	ErrInvalidSMTPPort      = errors.New("app: SMTP_PORT must be a port number")
+	ErrInvalidSMTPTLSFlag   = errors.New("app: SMTP_REQUIRE_TLS must be a boolean")
+	ErrInvalidVerifyTTL     = errors.New("app: VERIFICATION_TTL must be a positive duration")
+	ErrInvalidAdminEmail    = errors.New("app: BOOTSTRAP_ADMIN_EMAIL must be a valid email address")
+	ErrInvalidRateLimitFlag = errors.New("app: RATE_LIMIT_ENABLED must be a boolean")
+	ErrInvalidCORSOrigins   = errors.New("app: CORS_ALLOWED_ORIGINS must be comma-separated http(s) origins without path, query, fragment or credentials")
 )
 
 type Config struct {
@@ -43,6 +45,7 @@ type Config struct {
 	TrustedProxies      []netip.Prefix
 	Session             session.Config
 	Hashing             hashing.Params
+	RateLimit           ratelimit.Config
 	CleanupInterval     time.Duration
 	ShutdownTimeout     time.Duration
 	BaseURL             *url.URL
@@ -61,6 +64,7 @@ var defaultConfig = Config{
 	Cookie:          middleware.DefaultCookieConfig,
 	Session:         session.DefaultConfig,
 	Hashing:         hashing.DefaultParams,
+	RateLimit:       ratelimit.DefaultConfig,
 	CleanupInterval: time.Hour,
 	ShutdownTimeout: 10 * time.Second,
 	SMTP:            mail.SMTPConfig{Port: "587", RequireTLS: true},
@@ -104,6 +108,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("%w: %w", ErrInvalidProxies, err)
 		}
 		cfg.TrustedProxies = proxies
+	}
+
+	if v := getenv("RATE_LIMIT_ENABLED"); v != "" {
+		enabled, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("%w: %q", ErrInvalidRateLimitFlag, v)
+		}
+		cfg.RateLimit.Enabled = enabled
 	}
 
 	baseURL, err := parseBaseURL(cmp.Or(getenv("APP_BASE_URL"), defaultBaseURL))
