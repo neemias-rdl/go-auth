@@ -32,8 +32,11 @@ To ship a new version without downtime, rebuild and restart one instance at a ti
 
 ```bash
 docker-compose up -d --build --no-deps app1
+sleep 10
 docker-compose up -d --no-deps app2
 ```
+
+The wait matters: Caddy needs up to 10 seconds to send requests to `app1` again. If `app2` stops before that, no instance is available and requests fail.
 
 ## Email
 
@@ -65,7 +68,7 @@ Use `SMTP_HOST=localhost` instead when running the app with `go run`. Open the i
 `Caddyfile` defines two sites. The public one, `https://localhost`, sends everything to `web:3000`. The internal one, `http://caddy:8081`, sends requests round robin to `app1:8080` and `app2:8080`, and `web` uses it to call the API. Inside the Compose network, service names resolve to the containers' addresses.
 
 - **Active health checks:** every 5 seconds Caddy calls `GET /healthz` on each instance. One that doesn't answer `200` within 2 seconds gets no traffic until it passes again. `/healthz` pings Postgres, so an instance that lost its database is removed too.
-- **Passive health checks:** after 3 responses of `502`, `503` or `504` within 30 seconds, an instance is taken out for 30 seconds.
+- **Passive health checks:** after 3 failures within 5 seconds (no connection, or a `502`, `503` or `504` response), an instance is taken out until those failures are more than 5 seconds old.
 - **Retries:** if the chosen instance can't be reached, Caddy tries another every 250 ms for up to 5 seconds before answering `502`.
 
 No sticky sessions are needed. The app keeps no state in memory: sessions and users live in Postgres, so a cookie issued by `app1` works on `app2`. Every instance runs the hourly session cleanup; the delete is idempotent, so overlapping runs are harmless.

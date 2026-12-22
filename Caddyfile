@@ -48,7 +48,7 @@ http://caddy:8081 {
 		health_timeout 2s
 		health_status 200
 
-		fail_duration 30s
+		fail_duration 5s
 		max_fails 3
 		unhealthy_status 502 503 504
 	}
